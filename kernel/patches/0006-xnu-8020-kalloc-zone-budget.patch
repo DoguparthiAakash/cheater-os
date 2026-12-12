@@ -1,0 +1,50 @@
+--- a/osfmk/kern/kalloc.c
++++ b/osfmk/kern/kalloc.c
+@@ -1323,9 +1323,27 @@
+ 	uint16_t total_sig = 0;
+ 	uint16_t min_sig = 0;
+ 	uint16_t assigned_zones = 0;
+-	uint16_t remaining_zones = zone_budget;
+ 	uint16_t min_zones_per_size = 2;
++
++	/*
++	 * Cheater OS: the zone array is a fixed 650-entry table.  A standalone
++	 * x86 kernel reaches kalloc_type initialisation with more base zones
++	 * than the fileset kernel the fixed 200-zone budget was tuned for, so
++	 * the last allocation lands one entry past the table and zone_index()
++	 * panics.  Clamp the budget to the space actually left.  Release builds
++	 * have no other guard here.
++	 */
++	if (startup_phase < STARTUP_SUB_LOCKDOWN) {
++		uint16_t current_zones = os_atomic_load(&num_zones, relaxed);
++		uint16_t available_zones = current_zones < MAX_ZONES ?
++		    MAX_ZONES - current_zones : 0;
++		if (zone_budget > available_zones) {
++			zone_budget = available_zones;
++		}
++	}
+ 
++	uint16_t remaining_zones = zone_budget;
++
+ #if DEBUG || DEVELOPMENT
+ 	if (startup_phase < STARTUP_SUB_LOCKDOWN) {
+ 		uint16_t current_zones = os_atomic_load(&num_zones, relaxed);
+@@ -1452,6 +1470,18 @@
+ 		vm_size_t z_size = k_zone_cfg[i].kzc_size;
+ 		uint16_t n_zones = kt_zones[i];
+ 
++		/*
++		 * Cheater OS: kt_zones_for_size holds at most 20 entries (the
++		 * limit Apple's DEBUG assert enforces).  A standalone kernel
++		 * exposes more unique signatures per size class than a fileset
++		 * kernel, so the policy can return more than 20 for one size.
++		 * Release builds have no assert and would overrun the array and
++		 * the surrounding stack, so cap it here.
++		 */
++		if (n_zones > 20) {
++			n_zones = 20;
++		}
++
+ 		if (n_unique_sig == 0) {
+ 			continue;
+ 		}

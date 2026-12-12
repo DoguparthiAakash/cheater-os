@@ -1,0 +1,28 @@
+diff --git a/config/IOKit.exports b/config/IOKit.exports
+index b614d13..a0b2bc7 100644
+--- a/config/IOKit.exports
++++ b/config/IOKit.exports
+@@ -1278,9 +1278,7 @@ __ZN25IODataQueueDispatchSource9MetaClassC2Ev
+ __ZN25IODataQueueDispatchSource9_DispatchEPS_5IORPC
+ __ZN25IODataQueueDispatchSource9metaClassE
+ __ZN25IODataQueueDispatchSourceC1EPK11OSMetaClass
+-__ZN25IODataQueueDispatchSourceC1Ev
+ __ZN25IODataQueueDispatchSourceC2EPK11OSMetaClass
+-__ZN25IODataQueueDispatchSourceC2Ev
+ __ZN25IODataQueueDispatchSourceD0Ev
+ __ZN25IODataQueueDispatchSourceD1Ev
+ __ZN25IODataQueueDispatchSourceD2Ev
+diff --git a/config/Private.exports b/config/Private.exports
+index 8b1d41b..2456f64 100644
+--- a/config/Private.exports
++++ b/config/Private.exports
+@@ -147,9 +147,6 @@ __ZTV32IOServiceMessageUserNotification
+ __ZN35IOServiceNotificationDispatchSource10gMetaClassE
+ __ZN35IOServiceNotificationDispatchSource10superClassE
+ __ZTV35IOServiceNotificationDispatchSource
+-__ZN38OSAction_IOUserClient_KernelCompletion10gMetaClassE
+-__ZN38OSAction_IOUserClient_KernelCompletion10superClassE
+-__ZTV38OSAction_IOUserClient_KernelCompletion
+ __ZN27IOGuardPageMemoryDescriptor10gMetaClassE
+ __ZN27IOGuardPageMemoryDescriptor10superClassE
+ __ZN27IOGuardPageMemoryDescriptor4freeEv

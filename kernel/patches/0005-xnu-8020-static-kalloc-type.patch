@@ -1,0 +1,22 @@
+diff --git a/osfmk/kern/kalloc.c b/osfmk/kern/kalloc.c
+index e168cd1..5f4c062 100644
+--- a/osfmk/kern/kalloc.c
++++ b/osfmk/kern/kalloc.c
+@@ -997,10 +997,16 @@ kalloc_type_view_parse(const kalloc_type_variant_t type)
+ 		panic("kalloc_type_view_parse: wasn't able to determine kc format");
+ 	}
+ 
+-	if (kc_format == KCFormatStatic) {
++	if (kc_format == KCFormatStatic || kc_format == KCFormatDynamic) {
+ 		/*
+ 		 * If kc is static or KCGEN, __kalloc_type sections from kexts and
+ 		 * xnu are coalesced.
++		 *
++		 * Cheater OS: a standalone MH_EXECUTE kernel is reported as
++		 * KCFormatDynamic on x86, but all built-in kexts are linked
++		 * into the same image, so their sections are coalesced exactly
++		 * as in the static case.  Without this, a plain (non-fileset)
++		 * XNU build panics here before the console is usable.
+ 		 */
+ 		kalloc_type_view_copy(type,
+ 		    kalloc_type_var(type, sec_start),

@@ -1,0 +1,36 @@
+# Third-Party Notices
+
+Cheater OS original code is licensed under Apache-2.0. The components below
+retain their upstream licenses. No proprietary Apple software, artwork or SDK
+content is included.
+
+| Component | Upstream | License | Local path |
+|---|---|---|---|
+| XNU | apple-oss-distributions/xnu `xnu-8020.140.41` | APSL-2.0 | `upstream/xnu-8020` |
+| libdispatch | apple-oss-distributions/libdispatch `libdispatch-1271.120.2` | Apache-2.0 | `upstream/libdispatch` |
+| libplatform | apple-oss-distributions/libplatform `libplatform-220.100.1` | Apache-2.0 | `upstream/libplatform` |
+| iig-tools | PureDarwin/iig-tools | BSD-3-Clause | `upstream/iig-tools` |
+| xnu-loader | PureDarwin/xnu-loader | BSD-3-Clause | `upstream/xnu-loader` |
+| GNU-EFI | rhboot/gnu-efi | BSD-3-Clause | `upstream/gnu-efi` |
+| PDACPIPlatform | PureDarwin/PDACPIPlatform | see upstream | `upstream/PDACPIPlatform` |
+| IOACPIFamily | PureDarwin/IOACPIFamily | see upstream | `upstream/IOACPIFamily` |
+| Inter | rsms/inter | OFL-1.1 | `assets/fonts/Inter.ttf` |
+| JetBrains Mono | JetBrains/JetBrainsMono | OFL-1.1 | `assets/fonts/JetBrainsMono.ttf` |
+
+## License texts
+
+- Apache-2.0: `LICENSE` and `upstream/libdispatch/LICENSE`.
+- APSL-2.0: `upstream/xnu-8020/LICENSE`.
+- BSD-3-Clause: each upstream tree's `LICENSE`.
+- OFL-1.1: `assets/fonts/OFL-Inter.txt`, `assets/fonts/OFL-JetBrainsMono.txt`.
+
+## Notes
+
+- The public XNU source is used under APSL-2.0. Cheater OS does not claim
+  Apple endorsement.
+- `libfirehose_kernel.a` is compiled from libdispatch's `src/firehose/
+  firehose_buffer.c`; its license is Apache-2.0.
+- The branding assets are original work. The leaping-cheetah mark is not a copy
+  of the Jaguar or any other Apple trademark.
+- QEMU, OVMF/EDK2, CMake, LLVM and binutils are build/runtime dependencies of
+  the test environment and are not redistributed in this repository.

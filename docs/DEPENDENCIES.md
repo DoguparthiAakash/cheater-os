@@ -1,0 +1,73 @@
+# Dependencies
+
+All upstream revisions are pinned in `sources.lock`. `make fetch` clones only
+the components marked `used: true` by default.
+
+## Active build dependencies
+
+| Component | Revision | License | Role |
+|---|---|---|---|
+| XNU | `xnu-8020.140.41` (`27b03b3`) | APSL-2.0 | The kernel |
+| PureDarwin iig-tools | `28010c6` | BSD-3-Clause | IOKit interface generator |
+| libdispatch | `libdispatch-1271.120.2` (`6d29ade`) | Apache-2.0 | `libfirehose_kernel.a` source |
+| libplatform | `libplatform-220.100.1` (`1989985`) | Apache-2.0 | `os/internal/atomic.h` |
+| PureDarwin xnu-loader | `8295cd8` | BSD-3-Clause | UEFI XNU loader |
+| GNU-EFI | `517d2a9` | BSD-3-Clause | UEFI application kit |
+
+Build-host tools:
+
+| Tool | Source | Notes |
+|---|---|---|
+| clang / ld / mig | Xcode Command Line Tools | Apple clang 17 |
+| Python 3 | macOS | Build scripts |
+| QEMU | Homebrew, 11.1.4 | Emulator |
+| OVMF/EDK2 | QEMU installation | `edk2-x86_64-code.fd` |
+| CMake | Homebrew | Loader build |
+| LLVM (`ld.lld`, `objcopy`) | Homebrew | ELF link and PE conversion |
+
+## Evaluated but not active
+
+| Component | Revision | Reason |
+|---|---|---|
+| XNU modern | `xnu-11215.81.4` | Requires private KDK `TrustCache/API.h` / TXM |
+| PureDarwin XNU fork | `6cebc53` | Based on newer XNU; same private-header issue |
+| Libc | `Libc-825.40.1` | Target for a later libc integration |
+| Libsystem | `Libsystem-88.3.9` | Target for a later dynamic userspace |
+| dyld | `dyld-852.2` | Not needed for static first userspace |
+| launchd | `launchd-842.92.1` | Replaced by `cheater-init` for the first boot |
+| OpenCorePkg | `1.0.4` | Not used; not an Apple boot loader |
+| PDACPIPlatform | `6d18444` | Platform expert, planned for first boot |
+| IOACPIFamily | `edf23bd` | ACPI family, planned for first boot |
+
+Inactive components are retained in the lock so their provenance is explicit
+and a later phase can enable them without guessing revisions.
+
+## Licensing summary
+
+- **APSL-2.0**: XNU and Apple kernel components.
+- **Apache-2.0**: libdispatch, libplatform and original Cheater OS code.
+- **BSD-3-Clause**: iig-tools, xnu-loader, GNU-EFI.
+- **OFL-1.1**: Inter and JetBrains Mono fonts.
+
+No proprietary Apple binaries, artwork or SDK content is downloaded. The XNU
+source is the public `apple-oss-distributions/xnu` release. The KDK is not
+used.
+
+## Reproducing the dependency set
+
+```sh
+make fetch          # clone pinned, used components
+make fetch --all    # also clone evaluated components with real commits
+make toolchain      # build iig and libfirehose_kernel
+```
+
+`scripts/fetch.py` verifies the checked-out commit against `sources.lock`. It
+does not silently update an existing checkout; use `--force` to replace one.
+
+## Updating a dependency
+
+1. Change the tag/commit in `sources.lock`.
+2. Fetch it with `make fetch --force --component NAME`.
+3. Rebuild and test.
+4. Record the reason in `docs/DECISIONS.md`.
+5. Update `THIRD_PARTY_NOTICES` if the license changed.

@@ -1,0 +1,27 @@
+diff --git a/osfmk/i386/tsc.c b/osfmk/i386/tsc.c
+index 719af38..5c39891 100644
+--- a/osfmk/i386/tsc.c
++++ b/osfmk/i386/tsc.c
+@@ -240,6 +240,22 @@ tsc_init(void)
+ 			busFreq = BASE_NHM_CLOCK_SOURCE;
+ 		}
+ 
++		/*
++		 * Cheater OS: QEMU/TCG does not implement MSR_PLATFORM_INFO,
++		 * so the flex-ratio read above returns zero and the later
++		 * busFCvtt2n / tscGranularity division raises #DE before the
++		 * serial console is initialized.  QEMU advances the TSC at
++		 * 1 GHz; derive the bus ratio from that so the existing
++		 * calibration path keeps working.  This only runs when the
++		 * firmware/MSR interface is absent.
++		 */
++		if (tscGranularity == 0) {
++			tscGranularity = 1000000000ULL / busFreq;
++			if (tscGranularity == 0) {
++				tscGranularity = 1;
++			}
++		}
++
+ 		break;
+ 	}
+ 	case CPUFAMILY_INTEL_PENRYN: {

@@ -1,0 +1,23 @@
+# Generated build outputs
+build/
+dist/
+sysroot/
+installer/*.img
+installer/*.iso
+
+# Upstream checkouts are fetched from sources.lock, not committed
+upstream/*/
+!upstream/.gitkeep
+
+# Local Python environment used for branding
+.venv/
+__pycache__/
+*.pyc
+
+# Editor and OS noise
+.DS_Store
+*.swp
+*~
+
+# Build logs accidentally written to the tree root
+log.d

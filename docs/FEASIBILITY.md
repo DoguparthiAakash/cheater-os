@@ -1,0 +1,118 @@
+# Feasibility
+
+This document records what is actually possible with public sources and this
+host, and what is not. It is deliberately blunt: a claim belongs here only
+after a command produced evidence.
+
+## Host
+
+| Item | Value |
+|---|---|
+| Machine | Intel x86_64, 4 logical cores, 12 GB RAM |
+| OS | macOS 15.8.3 (Darwin 24.6.0) |
+| Toolchain | Apple clang 17.0.0, Command Line Tools 16.4 |
+| SDK used for XNU | `/Library/Developer/CommandLineTools/SDKs/MacOSX15.5.sdk` (shadow copy) |
+| Project disk | APFS, roughly 67 GB free at start |
+| QEMU | 11.1.4 with EDK2 x86_64 firmware (`edk2-x86_64-code.fd`) |
+
+The working directory originally offered (`/Volumes/Hard Drive 1/datas`) is an
+NTFS volume mounted read-only. The project therefore lives at
+`~/cheater-os`; no attempt is made to write to the NTFS volume.
+
+## Kernel base selection
+
+### XNU 11215 (modern) — blocked
+
+The newest public XNU source tree compiles most subsystems but stops at:
+
+```
+fatal error: 'TrustCache/API.h' file not found
+```
+
+That header and the TXM/PPL interfaces around it are part of Apple's private
+Kernel Development Kit, not the public open-source drop. Supplying a fake
+header would not produce a correct kernel. XNU 11215 is therefore recorded as
+*evaluated and rejected*, with the exact blocker in `docs/TEST_RESULTS.md`.
+
+### XNU 8020.140.41 — selected and built
+
+`xnu-8020.140.41` (commit `27b03b360a988dfd3dfdf34262bb0042026747cc`) is the
+newest public XNU release that predates the private TrustCache/TXM dependency
+while still supporting x86_64 UEFI machines. It builds with this host after
+these narrowly scoped compatibility changes:
+
+1. Drop a clang flag that modern clang removed.
+2. Fix two type/return issues that clang 17 diagnoses as errors.
+3. Drop two stale IOKit symbol-set export entries whose symbols are not
+   emitted by clang 17 (`OSAction_IOUserClient_KernelCompletion` and the
+   default `IODataQueueDispatchSource` constructors).
+
+A fourth issue is not a source bug: XNU links `-lfirehose_kernel`, but the
+library is supplied by Apple's build system/KDK and is not in the XNU tarball.
+The implementation is open source in Apple's libdispatch. Cheater OS builds
+`libfirehose_kernel.a` from pinned libdispatch source (Apache-2.0) and installs
+the matching private header into the shadow SDK. This is real upstream code,
+not a stub.
+
+Result: `build/kernel/kernel.release` is a 16 MB Mach-O 64-bit x86_64
+executable. See `docs/TEST_RESULTS.md` for the command and log.
+
+## Boot feasibility
+
+Booting XNU on generic x86_64 UEFI is possible but the hard part is not the
+kernel binary. XNU's `pstart` expects:
+
+- a Mach-O kernel loaded at its expected physical/virtual layout;
+- a populated `boot_args` structure and device tree;
+- platform expert and ACPI support;
+- a root filesystem or ramdisk, and an init program.
+
+PureDarwin's `xnu-loader` already implements the UEFI handoff for XNU on
+x86_64, including Mach-O parsing, segment loading, `boot_args`, and the
+32-bit trampoline. This project pins that loader rather than inventing a new
+boot ABI. The remaining work is building the loader (GNU-EFI, lld/objcopy) and
+providing the platform kexts/ramdisk that XNU needs to reach userspace.
+
+The first boot milestone is intentionally modest: get serial output from the
+real kernel in QEMU. A green shell requires the platform kexts and a working
+root mount; those are separate, recorded milestones.
+
+## Userspace feasibility
+
+Static Mach-O binaries can call XNU BSD syscalls directly without libSystem or
+dyld. This was verified on the host with a hand-written `_start` and
+`0x2000000 | SYS_write`. The first Cheater userspace uses exactly this
+mechanism:
+
+- `cheater-init` (PID 1 substitute, installed as `/sbin/launchd` as well),
+- `csh-cheater` (the Cheater Shell),
+- `cheaterfetch`.
+
+They are compiled by `make userspace` and smoke-tested on the host. Running
+them under the Cheater kernel additionally requires the kernel to reach
+userspace, which is tracked separately.
+
+## Graphics and desktop feasibility
+
+Apple's WindowServer, CoreAnimation and Metal are not open source and are not
+used. Cheater OS will provide its own software-rendered graphics stack and
+compositor (Velocity) in userspace. That is a large project, but it is
+independent of the kernel boot milestone and does not require proprietary
+frameworks. The current repository contains branding and the desktop
+specification; no compositor is claimed to exist yet.
+
+## Security model
+
+The initial boot is a development configuration. It does not claim SIP,
+FileVault, notarization, secure boot trust chains or Apple T2/SEP support.
+Those require platform firmware and private interfaces that are out of scope
+for the first releases. The project documents its actual security posture in
+`docs/SECURITY.md` rather than inheriting Apple marketing claims.
+
+## Bottom line
+
+- A real XNU 8020 kernel is built.
+- Real static Mach-O userspace is built and tested on the host.
+- QEMU and OVMF are available.
+- The UEFI loader and platform integration are the active blockers for an
+  actual kernel boot. No boot success is claimed until a serial log exists.

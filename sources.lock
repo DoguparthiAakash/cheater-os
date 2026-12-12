@@ -1,0 +1,134 @@
+{
+  "lockfile_version": 1,
+  "generated_by": "cheater-os bootstrap",
+  "note": "Pinned upstream revisions. XNU 8020 is the selected kernel base because it is the newest public XNU release that does not require the private KDK TrustCache/TXM interfaces while retaining modern x86_64 support.",
+  "selected": {
+    "kernel": "xnu-8020.140.41"
+  },
+  "components": {
+    "xnu": {
+      "repository": "https://github.com/apple-oss-distributions/xnu.git",
+      "tag": "xnu-8020.140.41",
+      "commit": "27b03b360a988dfd3dfdf34262bb0042026747cc",
+      "path": "upstream/xnu-8020",
+      "license": "APSL-2.0",
+      "used": true,
+      "note": "Kernel base. Patches in kernel/patches applied in order after checkout."
+    },
+    "xnu_modern_investigated": {
+      "repository": "https://github.com/apple-oss-distributions/xnu.git",
+      "tag": "xnu-11215.81.4",
+      "commit": "d4514f0bc1d3f944c22d92e68b646ac3fb40d452",
+      "path": "upstream/xnu",
+      "license": "APSL-2.0",
+      "used": false,
+      "blocker": "Requires private KDK TrustCache/API.h and TXM/PPL interfaces not present in the public SDK."
+    },
+    "iig_tools": {
+      "repository": "https://github.com/PureDarwin/iig-tools.git",
+      "commit": "28010c688caab7eb5400b9c98faa5b1e538e0108",
+      "path": "upstream/iig-tools",
+      "license": "BSD-3-Clause",
+      "used": true,
+      "note": "Open-source IOKit interface generator used because Apple's iig ships only in full Xcode."
+    },
+    "xnu_loader": {
+      "repository": "https://github.com/PureDarwin/xnu-loader.git",
+      "commit": "8295cd89c184785896d007d0554b398d22d8e32f",
+      "path": "upstream/xnu-loader",
+      "license": "BSD-3-Clause",
+      "used": true,
+      "note": "GNU-EFI UEFI loader implementing the XNU x86_64 boot handoff."
+    },
+    "puredarwin_xnu": {
+      "repository": "https://github.com/PureDarwin/xnu.git",
+      "tag": "xnu-8796.141.3 base",
+      "commit": "6cebc537c1f6cf6e72f10a8bfd247a0bbe89c44d",
+      "path": "upstream/puredarwin-xnu",
+      "license": "APSL-2.0",
+      "used": false,
+      "note": "Evaluated as a Darwin-compatible kernel base; retained for reference."
+    },
+    "pdacpiplatform": {
+      "repository": "https://github.com/PureDarwin/PDACPIPlatform.git",
+      "commit": "6d18444df4508457d9edb88051ead5a958d3fc0b",
+      "path": "upstream/PDACPIPlatform",
+      "license": "see upstream",
+      "used": false
+    },
+    "libc": {
+      "repository": "https://github.com/apple-oss-distributions/Libc.git",
+      "tag": "Libc-825.40.1",
+      "commit": "fda51ffda432c66c54ca14aa0a81e6f0388ca890",
+      "path": "upstream/Libc",
+      "license": "APSL-2.0 / BSD",
+      "used": false,
+      "note": "Target userspace libc revision for the Big Sur-era ABI."
+    },
+    "libsystem": {
+      "repository": "https://github.com/apple-oss-distributions/Libsystem.git",
+      "tag": "Libsystem-88.3.9",
+      "commit": "34157c85d54dc8fcd53cf1cef07c9b3a0d176735",
+      "path": "upstream/Libsystem",
+      "license": "APSL-2.0",
+      "used": false
+    },
+    "dyld": {
+      "repository": "https://github.com/apple-oss-distributions/dyld.git",
+      "tag": "dyld-852.2",
+      "commit": "3f24a36068a96722cf3acbd5087983ce658e9d70",
+      "path": "upstream/dyld",
+      "license": "APSL-2.0",
+      "used": false
+    },
+    "launchd": {
+      "repository": "https://github.com/apple-oss-distributions/launchd.git",
+      "tag": "launchd-842.92.1",
+      "commit": "e2a564b02b50beac79cfced4ecb0cdd65e53bd09",
+      "path": "upstream/launchd",
+      "license": "APSL-2.0",
+      "used": false
+    },
+    "opencore": {
+      "repository": "https://github.com/acidanthera/OpenCorePkg.git",
+      "tag": "1.0.4",
+      "commit": "ceb0e8d733c9afc32cebe5fcde69d1e4251ecc37",
+      "path": "upstream/OpenCorePkg",
+      "license": "BSD-3-Clause",
+      "used": false
+    },
+    "ioacpifamily": {
+      "repository": "https://github.com/PureDarwin/IOACPIFamily.git",
+      "commit": "edf23bd49d6a244dc8ef7522c9b4377ed3074db9",
+      "path": "upstream/IOACPIFamily",
+      "license": "APSL-2.0",
+      "used": false
+    },
+    "gnu_efi": {
+      "repository": "https://github.com/rhboot/gnu-efi.git",
+      "commit": "517d2a9cc1796c1759b734abd9cce9c1617f78cf",
+      "path": "upstream/gnu-efi",
+      "license": "BSD-3-Clause",
+      "used": true,
+      "note": "UEFI development kit used by the xnu-loader bootloader."
+    },
+    "libdispatch": {
+      "repository": "https://github.com/apple-oss-distributions/libdispatch.git",
+      "tag": "libdispatch-1271.120.2",
+      "commit": "6d29adec75a4cf1d03d826fffa57e2364504d35c",
+      "path": "upstream/libdispatch",
+      "license": "Apache-2.0",
+      "used": true,
+      "note": "Provides the kernel-side firehose buffer implementation (libfirehose_kernel.a) that XNU links against but does not ship in its own tarball."
+    },
+    "libplatform": {
+      "repository": "https://github.com/apple-oss-distributions/libplatform.git",
+      "tag": "libplatform-220.100.1",
+      "commit": "1989985f6372528981ce27ef0152c42b1ca71d2c",
+      "path": "upstream/libplatform",
+      "license": "Apache-2.0",
+      "used": true,
+      "note": "Provides os/internal/atomic.h used by libdispatch kernel sources."
+    }
+  }
+}

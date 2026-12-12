@@ -1,0 +1,28 @@
+#!/bin/bash
+# xcrun shim for the Cheater OS SDK overlay.
+#
+# The overlay lives outside Xcode's SDK registry, so real xcrun cannot resolve
+# tools "in" it. We resolve tools against the host SDK while still reporting
+# the overlay for --show-sdk-path (so XNU finds our availability.pl).
+set -euo pipefail
+REAL=/usr/bin/xcrun
+OVERLAY="${CHEATER_SDK_OVERLAY:?CHEATER_SDK_OVERLAY not set}"
+
+args=()
+saw_sdk=0
+for arg in "$@"; do
+    if [ "$saw_sdk" = "1" ]; then
+        saw_sdk=0
+        continue
+    fi
+    case "$arg" in
+        -sdk|--sdk) saw_sdk=1; continue ;;
+        --show-sdk-path) echo "$OVERLAY"; exit 0 ;;
+        --show-sdk-platform-path)
+            exec "$REAL" --sdk macosx --show-sdk-platform-path ;;
+        --show-sdk-version)
+            exec "$REAL" --sdk macosx --show-sdk-version ;;
+        *) args+=("$arg") ;;
+    esac
+done
+exec "$REAL" "${args[@]}"

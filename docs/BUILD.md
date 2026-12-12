@@ -1,0 +1,160 @@
+# Building Cheater OS
+
+## Requirements
+
+- macOS on x86_64 (the current host is macOS 15.8.3).
+- Xcode Command Line Tools (`xcode-select --install`).
+- Python 3.
+- For booting: QEMU and OVMF/EDK2 firmware.
+- For the UEFI loader: CMake, GNU-EFI, an ELF linker (`ld.lld`) and
+  `objcopy` with EFI support.
+
+`make doctor` reports exactly what is present. It never installs anything.
+
+## Quick start
+
+```sh
+make doctor
+make fetch
+make toolchain
+make configure
+make kernel
+make userspace
+make rootfs
+```
+
+Artifacts:
+
+| Path | Meaning |
+|---|---|
+| `build/kernel/kernel.release` | XNU Mach-O kernel |
+| `build/userspace/bin/` | `cheater-init`, `csh-cheater`, `cheaterfetch` |
+| `build/rootfs/` | staged root filesystem |
+| `build/rootfs.img` | raw HFS+ root image |
+| `build/bootloader/BOOTX64.EFI` | UEFI loader (once built) |
+| `build/image/esp.img` | FAT ESP image for QEMU |
+
+## Targets
+
+| Target | Action |
+|---|---|
+| `doctor` | Inspect host, SDKs, tools and disk space |
+| `fetch` | Clone pinned upstream components from `sources.lock` |
+| `toolchain` | Shadow SDK, `iig`, `libfirehose_kernel.a` |
+| `configure` | Apply `kernel/patches/*.patch` idempotently |
+| `kernel` | Build XNU in `upstream/xnu-8020` |
+| `bootloader` | Build the GNU-EFI XNU loader |
+| `userspace` | Build static Mach-O programs |
+| `rootfs` | Stage and format the root filesystem |
+| `drivers` | Build Cheater I/O Kit drivers |
+| `graphics` | Build the Cheater Graphics renderer |
+| `desktop` | Build Velocity Desktop |
+| `image` | Assemble the UEFI ESP image |
+| `run` | Boot the image in QEMU |
+| `debug` | Boot with a GDB stub |
+| `test` | Host-side tests |
+| `clean` | Remove generated artifacts |
+| `distclean` | Also remove the shadow SDK and local toolchain |
+
+## The shadow SDK
+
+XNU 8020's makefiles expect:
+
+- `<SDK>/usr/local/libexec/availability.pl`;
+- private header directories under the Kernel framework;
+- `$(SDK)/usr/local/lib/kernel/libfirehose_kernel.a`;
+- `$(SDK)/usr/local/include/kernel/os/firehose_buffer_private.h`.
+
+The public Command Line Tools SDK does not contain these. `make toolchain`
+copies the SDK to `build/sdk-real` and adds:
+
+- `toolchain/sdk-support/availability.pl` (independent implementation);
+- `build/toolchain/bin/iig` (built from PureDarwin iig-tools);
+- `libfirehose_kernel.a` and its header (built from Apple libdispatch).
+
+The real SDK is not modified.
+
+## Kernel build
+
+`make kernel` runs, in `upstream/xnu-8020`:
+
+```sh
+make ARCH_CONFIGS=X86_64 KERNEL_CONFIGS=RELEASE \
+     SDKROOT=$PWD/build/sdk-real \
+     RC_DARWIN_KERNEL_VERSION=20.6.0 \
+     BUILD_LTO=0 BUILD_WERROR=0 -j4
+```
+
+`BUILD_WERROR=0` is required because clang 17 promotes warnings that XNU 8020
+was not written for. It does not hide errors. `BUILD_LTO=0` keeps the first
+build reproducible and inspectable; LTO can be revisited later.
+
+The full log is written to `build/logs/xnu-8020-build.log`.
+
+## Patches
+
+`make configure` applies, in order:
+
+1. `0001-xnu-8020-drop-obsolete-clang-flag.patch` — removes a flag that clang
+   17 no longer accepts.
+2. `0002-xnu-8020-clang17-type-compat.patch` — fixes an over-aligned buffer and
+   a `return NULL` in a `bool` function.
+3. `0003-xnu-8020-clang17-symbolset-compat.patch` — drops stale export entries
+   for symbols clang 17 does not emit.
+4. `0004-xnu-8020-qemu-tsc-fallback.patch` — supplies a bus ratio when
+   QEMU/TCG does not implement `MSR_PLATFORM_INFO`, preventing an early
+   divide-by-zero in `tsc_init()`.
+5. `0005-xnu-8020-static-kalloc-type.patch` — lets the kalloc type parser
+   handle the `KCFormatDynamic` of a standalone (non-fileset) kernel.
+6. `0006-xnu-8020-kalloc-zone-budget.patch` — clamps the kalloc-type zone
+   budget to the free space in the fixed `MAX_ZONES` table.
+
+The script is idempotent. A fresh `make fetch --force` followed by `make
+configure` reproduces the tree.
+
+## Bootloader build
+
+`make bootloader` builds GNU-EFI locally (under `build/toolchain/gnu-efi`) and
+then PureDarwin's `xnu-loader` with CMake. It requires `cmake`, `lld` and GNU
+`binutils`:
+
+```sh
+brew install cmake llvm lld binutils
+```
+
+These are the only host packages the build assumes beyond the Command Line
+Tools. The script never installs anything itself.
+
+Implementation notes:
+
+- GNU-EFI and the loader are compiled as ELF for `x86_64-unknown-elf` with
+  LLVM clang, because Apple clang cannot produce the EFI object format on its
+  own.
+- Homebrew `objcopy` supports `efi-app-x86_64`, but its `--target` option also
+  applies to the input side. `build/toolchain/bin/objcopy-efi` forces
+  `-I elf64-x86-64` and rewrites `--target` to `-O`.
+- `toolchain/freestanding/{string.h,stdlib.h}` provide declarations for
+  headers xnu-loader includes but never calls; no hosted libc is linked.
+- Two clang/LLD option changes (`-maccumulate-outgoing-args`,
+  `--no-warn-rwx-segments`) are filtered by wrappers so the pinned sources
+  build unchanged.
+
+If a tool is missing, the target fails with the exact missing command rather
+than pretending to succeed.
+
+## Cleaning
+
+`make clean` removes kernel, userspace, rootfs and image outputs but keeps the
+shadow SDK and toolchain. `make distclean` also removes those. Upstream
+checkouts are kept; delete `upstream/` manually if a completely fresh fetch is
+wanted.
+
+## Troubleshooting
+
+- `xcrun: error: unable to lookup item 'PlatformPath'` during the XNU build is
+  a benign message from XNU's build scripts, not the failing step. Look at the
+  first real `error:` line in the log.
+- If a patch does not apply, the tree has local edits. Run
+  `git -C upstream/xnu-8020 status` and `git -C upstream/xnu-8020 diff`.
+- If `libfirehose_kernel.a` is missing, run `make toolchain`. A clean kernel
+  link will fail without it.
