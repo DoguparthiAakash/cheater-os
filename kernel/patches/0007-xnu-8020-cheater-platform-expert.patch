@@ -1,0 +1,29 @@
+diff --git a/iokit/KernelConfigTables.cpp b/iokit/KernelConfigTables.cpp
+index 2b14eda..0e805c1 100644
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -35,6 +35,12 @@
+ const char * gIOKernelConfigTables =
+     "("
+     "   {"
++    "     'IOClass'         = CheaterPlatformExpert;"
++    "     'IOProviderClass' = IOPlatformExpertDevice;"
++    "     'IONameMatch'     = ACPI;"
++    "     'IOProbeScore'    = 10000;"
++    "   }"
++    "   {"
+     "     'IOClass'         = IOPanicPlatform;"
+     "     'IOProviderClass' = IOPlatformExpertDevice;"
+     "     'IOProbeScore'    = 0:32;"
+diff --git a/iokit/conf/files b/iokit/conf/files
+index 039641d..f72ae86 100644
+--- a/iokit/conf/files
++++ b/iokit/conf/files
+@@ -80,6 +80,7 @@ iokit/Kernel/IOGuardPageMemoryDescriptor.cpp		optional iokitcpp
+ 
+ iokit/Kernel/IOPlatformExpert.cpp			optional iokitcpp
+ iokit/Kernel/IOPlatformIO.cpp				optional iokitcpp
++iokit/Kernel/CheaterPlatformExpert.cpp		optional iokitcpp
+ 
+ iokit/Kernel/IOCPU.cpp					optional iokitcpp
+ iokit/Kernel/IOPlatformActions.cpp			optional iokitcpp
