@@ -122,6 +122,9 @@ The full log is written to `build/logs/xnu-8020-build.log`.
    `commPagePtr32/64` only after the commpage page is populated, so the
    scheduler's timer-context approximate-time update cannot fault on a page
    that is still being faulted in.
+11. `0011-xnu-8020-tcp-tfo-requires-crypto-kext.patch` — skips TCP Fast Open
+   cookie key setup and generation while `g_crypto_funcs` is NULL (it is
+   registered by the corecrypto kext).
 
 The script is idempotent. A fresh `make fetch --force` followed by `make
 configure` reproduces the tree.

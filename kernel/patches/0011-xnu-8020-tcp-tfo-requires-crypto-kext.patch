@@ -1,0 +1,60 @@
+diff --git a/bsd/netinet/tcp_subr.c b/bsd/netinet/tcp_subr.c
+index ac98ad3..b9b9cec 100644
+--- a/bsd/netinet/tcp_subr.c
++++ b/bsd/netinet/tcp_subr.c
+@@ -138,6 +138,7 @@
+ 
+ #include <corecrypto/ccaes.h>
+ #include <libkern/crypto/aes.h>
++#include <libkern/crypto/crypto_internal.h>
+ #include <libkern/crypto/md5.h>
+ #include <sys/kdebug.h>
+ #include <mach/sdt.h>
+@@ -309,6 +310,12 @@ static void tcp_flow_ecn_perf_stats(struct ifnet_stats_per_flow *ifs,
+ 
+ static aes_encrypt_ctx tfo_ctx; /* Crypto-context for TFO */
+ 
++/*
++ * Cheater OS: AES is provided by the corecrypto kext through g_crypto_funcs.
++ * Without that kext there is no key schedule, so leave the TFO cookie context
++ * zeroed and emit an all-zero cookie instead of dereferencing NULL.
++ */
++
+ void
+ tcp_tfo_gen_cookie(struct inpcb *inp, u_char *out, size_t blk_size)
+ {
+@@ -320,6 +327,10 @@ tcp_tfo_gen_cookie(struct inpcb *inp, u_char *out, size_t blk_size)
+ 	bzero(&in[0], CCAES_BLOCK_SIZE);
+ 	bzero(&out[0], CCAES_BLOCK_SIZE);
+ 
++	if (g_crypto_funcs == NULL) {
++		return;
++	}
++
+ 	if (isipv6) {
+ 		memcpy(in, &inp->in6p_faddr, sizeof(struct in6_addr));
+ 	} else {
+@@ -344,6 +355,11 @@ tcp_sysctl_fastopenkey(__unused struct sysctl_oid *oidp, __unused void *arg1,
+ 	u_int32_t key[TCP_FASTOPEN_KEYLEN / sizeof(u_int32_t)];
+ 	int i;
+ 
++	/* Cheater OS: no corecrypto kext, so AES is unavailable. */
++	if (g_crypto_funcs == NULL) {
++		return ENODEV;
++	}
++
+ 	/*
+ 	 * sysctl_io_string copies keystring into the oldptr of the sysctl_req.
+ 	 * Make sure everything is zero, to avoid putting garbage in there or
+@@ -482,6 +498,11 @@ tcp_tfo_init(void)
+ {
+ 	u_char key[TCP_FASTOPEN_KEYLEN];
+ 
++	/* Cheater OS: no corecrypto kext, so AES is unavailable. */
++	if (g_crypto_funcs == NULL) {
++		return;
++	}
++
+ 	read_frandom(key, sizeof(key));
+ 	aes_encrypt_key128(key, &tfo_ctx);
+ }

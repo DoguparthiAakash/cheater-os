@@ -275,3 +275,22 @@ Kernel trap ... RIP: commpage_update_mach_approximate_time
 
 The patch publishes `commPagePtr32/64` only after the page has been fully
 populated, so timer-context updates see NULL until the page is resident.
+
+### 0011 — TCP Fast Open needs the corecrypto kext
+
+With bsd_init under way, `domaininit()` initialised the TCP protocol and
+`tcp_init()` called `tcp_tfo_init()`, which derives a key with `read_frandom()`
+and expands it with `aes_encrypt_key128()`. The `aes_*` wrappers in
+`libkern/crypto/corecrypto_aes.c` travel through `g_crypto_funcs`, a table that
+is installed by the corecrypto kext through `crypto_register()`; with no kext
+loaded it is NULL:
+
+```
+Kernel trap at 0xffffff80009cff9d (_aes_encrypt_key128 + 0xd)
+Fault CR2: 0x78 ... tcp_init ... domaininit ... bsd_init
+```
+
+The patch leaves the TFO cookie context zeroed and returns an all-zero cookie
+while `g_crypto_funcs` is NULL, and rejects the `fastopenkey` sysctl with
+`ENODEV`. A real AES implementation should replace this once corecrypto is
+built into the kernel or loaded as a kext.
