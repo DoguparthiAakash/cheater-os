@@ -9,16 +9,25 @@ Media layout:
 
 ```
 esp.img (FAT, GPT or plain FAT image)
-└── EFI/
-    └── BOOT/
-        ├── BOOTX64.EFI     xnu-loader
-        └── kernel          Mach-O XNU kernel
-ramdisk.img                 raw HFS+ root filesystem
+├── EFI/
+│   └── BOOT/
+│       ├── BOOTX64.EFI     xnu-loader
+│       ├── kernel          Mach-O XNU kernel
+│       └── boot-args.txt   loader boot arguments
+└── ramdisk.img             root device payload
 ```
 
 `xnu-loader` searches every SimpleFileSystem volume for
 `\EFI\BOOT\kernel` and `\ramdisk.img`. It can also fetch them over TFTP, but
 Cheater OS uses local media for reproducible tests.
+
+During early bring-up `ramdisk.img` is the static `cheater-init` Mach-O
+executable, and the kernel mounts it with its built-in `mockfs` filesystem:
+mockfs exposes the root device as `/sbin/launchd`, so XNU's init process is
+`cheater-init`. The 64 MB HFS+ image with the full staged directory tree
+(`/sbin/cheater-init`, `/bin/csh-cheater`, `/usr/bin/cheaterfetch`, `/etc`)
+is still built as `build/rootfs.img`; it is the target for the multi-file root
+filesystem path and is not what the current ESP boots.
 
 ## Loader responsibilities
 
@@ -34,8 +43,15 @@ PureDarwin `xnu-loader` performs the following, all of which are non-trivial:
 8. Switch through 32-bit mode into the XNU entry point with the expected
    register state.
 
-Cheater OS does not modify the loader's boot ABI. If a loader change is needed
-it will be stored as a patch and documented here.
+Cheater OS does not change the loader's boot ABI. Loader changes are kept as
+patches in `boot/patches/` and applied by `scripts/build-bootloader.sh`:
+
+- `0001-xnu-loader-enable-local-ramdisk.patch` enables `load_ramdisk()` for
+  local `ramdisk.img`, publishes its physical range in the `/chosen/memory-map`
+  `RAMDisk` property, and appends `rd=md0` to the kernel boot arguments when a
+  ramdisk was loaded. The pinned upstream commit had these three pieces
+  commented out and its append helper appended only a space instead of
+  `" rd=md0"`.
 
 ## QEMU invocation
 
@@ -62,25 +78,21 @@ CPU stopped until a GDB client connects.
 | Mach-O accepted | Segment table and entry point in the serial log |
 | Kernel entry | XNU early boot messages / panic |
 | Platform expert | ACPI and interrupt initialization messages |
-| Root mount | `md`/HFS+ mount messages |
+| Root mount | `BSD root: md0` and mockfs boot messages |
 | PID 1 | `cheater-init: PID 1` banner |
 | Shell | `cheater:` prompt and `help` output |
 
 Each row becomes true only when the corresponding serial output has been
-captured in `docs/TEST_RESULTS.md`. As of the current commit, the kernel binary
-and userspace binaries exist but **no QEMU boot has been achieved**.
+captured in `docs/TEST_RESULTS.md`. See that file for the current boot state;
+the loader and real XNU kernel boot under QEMU/OVMF.
 
 ## Boot arguments
 
-The loader supplies a minimal boot argument string. Planned first-boot options:
-
-- `-v` for verbose kernel output;
-- `serial=3` to force serial console output;
-- `rd=md0` (or the ramdisk device the loader selects);
-- `debug=0x144` only for troubleshooting.
-
-The exact arguments will be recorded here after a real boot log is obtained.
-Do not copy macOS boot arguments blindly; XNU 8020 accepts many but not all.
+`\EFI\BOOToot-args.txt` supplies `-v debug=0x8 keepsyms=1 serial=3`; when a
+ramdisk is found the loader appends `rd=md0` unless an `rd=` argument is
+already present. The loader also creates `/chosen/boot-args` and the rest of
+the XNU device tree from the EFI environment. Do not copy macOS boot arguments
+blindly; XNU 8020 accepts many but not all.
 
 ## Platform kexts
 

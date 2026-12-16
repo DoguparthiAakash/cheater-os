@@ -181,6 +181,23 @@ else
     echo "GNU-EFI already built"
 fi
 
+# Apply Cheater OS loader patches (kept in boot/patches) idempotently.
+if [ -d "$ROOT/boot/patches" ]; then
+    shopt -s nullglob
+    for p in "$ROOT"/boot/patches/*.patch; do
+        name="$(basename "$p")"
+        if git -C "$LOADER_SRC" apply --reverse --check "$p" >/dev/null 2>&1; then
+            echo "loader patch [ok]   $name (already applied)"
+        elif git -C "$LOADER_SRC" apply --check "$p" >/dev/null 2>&1; then
+            git -C "$LOADER_SRC" apply "$p"
+            echo "loader patch [apply] $name"
+        else
+            die "$name does not apply cleanly to xnu-loader"
+        fi
+    done
+    shopt -u nullglob
+fi
+
 echo "==> configure xnu-loader"
 # A bare-metal clang has no libgcc; the loader does not use 128-bit division,
 # so an empty archive satisfies CMake's -print-libgcc-file-name probe.

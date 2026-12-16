@@ -9,6 +9,7 @@ ESP_IMG="$IMAGE_DIR/esp.img"
 KERNEL="$ROOT/build/kernel/kernel.release"
 LOADER="$ROOT/build/bootloader/BOOTX64.EFI"
 ROOTFS="$ROOT/build/rootfs.img"
+MOCKFS="$ROOT/build/mockfs.img"
 SIZE="${ESP_SIZE:-128m}"
 
 die() {
@@ -25,7 +26,15 @@ mkdir -p "$ESP_DIR/EFI/BOOT"
 
 cp "$LOADER" "$ESP_DIR/EFI/BOOT/BOOTX64.EFI"
 cp "$KERNEL" "$ESP_DIR/EFI/BOOT/kernel"
-cp "$ROOTFS" "$ESP_DIR/ramdisk.img"
+# mockfs bring-up: boot the root device as a single Mach-O executable.
+# The full HFS+ root image remains at build/rootfs.img for the HFS+ path.
+if [ -f "$MOCKFS" ]; then
+    cp "$MOCKFS" "$ESP_DIR/ramdisk.img"
+    echo "ramdisk.img payload: mockfs executable (cheater-init)"
+else
+    cp "$ROOTFS" "$ESP_DIR/ramdisk.img"
+    echo "ramdisk.img payload: HFS+ root image"
+fi
 
 # boot-args.txt is read by xnu-loader from \EFI\BOOT\boot-args.txt.
 # Keep it separate from the kernel so boot options can be changed without

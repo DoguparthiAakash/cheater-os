@@ -73,3 +73,11 @@ mv "$IMG.dmg" "$IMG"
 
 echo "Root image: $IMG"
 ls -lh "$IMG"
+
+# mockfs bring-up ramdisk: the root device is itself a Mach-O executable,
+# exposed as /sbin/launchd by XNU's built-in mockfs.  Keep the full HFS+
+# image above for the future HFS+ root path.
+MOCKFS_IMG="$ROOT/build/mockfs.img"
+install -m 0644 "$BIN/cheater-init" "$MOCKFS_IMG"
+echo "mockfs payload: $MOCKFS_IMG (cheater-init as /sbin/launchd)"
+file "$MOCKFS_IMG"
