@@ -58,8 +58,13 @@ The visual identity uses a leaping-cheetah mark and a warm orange accent.
 | Cloud | `#F5F2EC` | light background |
 | Sand | `#D9CFC1` | secondary neutral |
 
-Exact asset values live in `assets/branding/` and the SVG sources are the
-source of truth.
+Exact asset values live in `assets/branding/`.
+
+The canonical logo is `assets/branding/leaping-cheater-jaguar.png`
+(2172x724, supplied by the project owner). `logo.png`, `logo-monochrome.png`
+and `wordmark.png` are copies of it. The `.svg` files in that directory are
+earlier drafts kept for reference; they are no longer the source of truth until
+a vector version of the final mark is produced.
 
 ## Fonts
 

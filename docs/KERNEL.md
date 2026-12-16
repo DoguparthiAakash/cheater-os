@@ -170,3 +170,108 @@ budget to the room left in the fixed 650-entry `MAX_ZONES` table, because a
 release build has no guard there either; with the current kernel the clamp is
 inactive (81 zones are live when the policy runs) but protects future
 configurations.
+
+### 0007 — Cheater platform expert (bring-up)
+
+The first kernel that reaches I/O Kit panics in the kernel's own
+`IOPanicPlatform` driver:
+
+```
+panic(cpu 0 caller 0xffffff8000a37b2d): Unable to find driver for this
+platform: "ACPI". @IOPlatformExpert.cpp:2314
+```
+
+Matching here is against the I/O Kit root nub, an `IOPlatformExpertDevice`
+created by `InitIOKit()` from the bootloader's device tree and named `ACPI`.
+The kernel ships only a low-priority `IOPanicPlatform` personality for that
+nub, so no real platform expert is instantiated.
+
+The patch adds `iokit/Kernel/CheaterPlatformExpert.cpp`, a small
+`IODTPlatformExpert` subclass compiled into the kernel, plus a personality in
+`iokit/KernelConfigTables.cpp`:
+
+```
+IOClass         = CheaterPlatformExpert
+IOProviderClass = IOPlatformExpertDevice
+IONameMatch     = ACPI
+IOProbeScore    = 10000:32
+```
+
+`IOProbeScore` must be written as `<value>:<bits>`; the kernel's OpenStep
+parser has no bare-number object, so `10000` is a syntax error and
+`gIOKernelConfigTables` is discarded.
+
+It publishes the device tree's top-level nubs through
+`IOPlatformExpert::configure()` and deliberately does not call
+`IODTPlatformExpert::configure()`: that path asserts on a `/options` NVRAM
+node the current loader does not create. It is a bring-up driver, not the
+final ACPI implementation; PureDarwin's `PDACPIPlatform`/`IOACPIFamily` remain
+the intended replacement.
+
+### 0008 — early PRNG fallback
+
+With the platform expert instantiating, I/O Kit reached `IOPMrootDomain::start`,
+which publishes the boot session UUID. `uuid_generate()` calls `read_random()`,
+and `read_random()` dereferenced a NULL entry in `prng_funcs`:
+
+```
+Kernel trap at 0x0000000000000000, type 14=page fault
+  ... IOPMrootDomain::start ... uuid_generate ... read_random
+```
+
+The kernel PRNG (`cckprng`) is registered by the corecrypto kext through
+`register_and_init_prng()`. A standalone kernel loads no kexts, so nothing ever
+registers it. The kernel already contains a self-contained
+NIST HMAC-SHA256 DRBG for `early_random()` (`osfmk/corecrypto/*`), seeded from
+the bootloader's `/chosen` `random-seed` property plus RDRAND/RDSEED when the
+CPU exposes them.
+
+The patch factors that DRBG into `erandom_init()`/`erandom_generate()` and, while
+`prng_ready` is false, serializes it with a spin lock and serves
+`read_random()`/`read_erandom()` from it; `write_random()` reseeds it. Once a
+real provider registers, the existing kernel-PRNG path is used unchanged.
+
+This is a bring-up measure. The intended final source of kernel randomness is
+Apple's corecrypto `cckprng`; until it is built and loaded, Cheater OS depends on
+the early DRBG and the bootloader seed.
+
+### 0009 — optional pthread kext
+
+`bsd_init()` calls `pthread_init()`. In upstream XNU that function panics when
+`pthread_functions` is NULL, which is the case until the
+`com.apple.kec.pthread` kext calls `pthread_kext_register()`. A standalone
+Cheater kernel loads no kexts, so the panic fired every boot:
+
+```
+panic(cpu 0 caller ...): pthread kernel extension not loaded
+(function table is NULL). @pthread_shims.c:323
+```
+
+The patch makes `pthread_init()` return with a diagnostic instead of panicking,
+and makes the per-process `pth_proc_hashinit()`/`pth_proc_hashdelete()` shims
+no-ops while no table is registered. The pthread-related BSD syscalls still
+dereference the table and remain unavailable. They are not used by
+`cheater-init` or the shell, which are single-threaded and issue raw BSD
+syscalls; building the pthread kext is on the roadmap.
+
+### 0010 — publish the commpage after populating it
+
+`vm_commpage_init()` (called by the startup thread) allocates, wires and
+populates the 32/64-bit commpages, then starts the scheduler-facing update
+path. `thread_invoke()` runs `commpage_update_mach_approximate_time()` from
+timer interrupt context, writing through `commPagePtr32/64`.
+
+The pointer used to be published at the start of `commpage_populate_one()`,
+before the page contents were written. The first `bcopy()` into the fresh,
+demand-faulted page took a kernel page fault; while `vm_fault` was resolving
+it, a timer interrupt ran `thread_invoke()` and wrote the approximate time to
+the same not-yet-resolved page. The nested fault inside the trap handler
+panicked:
+
+```
+Kernel trap ... RIP: commpage_update_mach_approximate_time
+  ... vm_fault ... bcopy ... commpage_populate ... vm_commpage_init
+```
+
+The patch publishes `commPagePtr32/64` only after the page has been fully
+populated, so timer-context updates see NULL until the page is resident.

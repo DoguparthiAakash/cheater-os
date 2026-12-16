@@ -28,7 +28,7 @@ only after a command has actually been run. See `docs/PROGRESS.md`,
 | Pinned upstream source lock | Implemented |
 | XNU 11215 (modern) build | **Blocked** — needs private KDK `TrustCache/API.h` / TXM |
 | XNU 8020 (Big Sur) kernel build | **Built** — `build/kernel/kernel.release`, Mach-O x86_64, 16 MB |
-| Branding assets (SVG + PNG) | Implemented and rendered |
+| Branding assets | Implemented; canonical leaping-jaguar logo installed |
 | iig compatibility tool | Built from PureDarwin iig-tools |
 | `libfirehose_kernel.a` | Built from Apple libdispatch source |
 | Userspace / PID 1 / shell | Built as static Mach-O; shell smoke-tested on the host |

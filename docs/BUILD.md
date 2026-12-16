@@ -108,6 +108,20 @@ The full log is written to `build/logs/xnu-8020-build.log`.
    handle the `KCFormatDynamic` of a standalone (non-fileset) kernel.
 6. `0006-xnu-8020-kalloc-zone-budget.patch` — clamps the kalloc-type zone
    budget to the free space in the fixed `MAX_ZONES` table.
+7. `0007-xnu-8020-cheater-platform-expert.patch` — adds a minimal built-in
+   `IODTPlatformExpert` so I/O Kit matching instantiates a platform expert
+   instead of the panic driver.
+8. `0008-xnu-8020-early-prng-fallback.patch` — serves `read_random()` and
+   `write_random()` from the built-in NIST HMAC-SHA256 early DRBG until a
+   corecrypto provider registers the kernel PRNG (a standalone kernel loads
+   no corecrypto kext).
+9. `0009-xnu-8020-optional-pthread-kext.patch` — `pthread_init()` no longer
+   panics when the `com.apple.kec.pthread` kext is absent; pthread syscalls
+   stay unavailable until it is built and loaded.
+10. `0010-xnu-8020-publish-commpage-after-populate.patch` — publishes
+   `commPagePtr32/64` only after the commpage page is populated, so the
+   scheduler's timer-context approximate-time update cannot fault on a page
+   that is still being faulted in.
 
 The script is idempotent. A fresh `make fetch --force` followed by `make
 configure` reproduces the tree.
@@ -158,3 +172,12 @@ wanted.
   `git -C upstream/xnu-8020 status` and `git -C upstream/xnu-8020 diff`.
 - If `libfirehose_kernel.a` is missing, run `make toolchain`. A clean kernel
   link will fail without it.
+
+## Booting
+
+`make run` boots `build/image/esp.img` under QEMU/OVMF with `-smp 1` by
+default. XNU starts secondary CPUs from the platform expert's ACPI driver;
+`CheaterPlatformExpert` is a bring-up stub and does not bring APs up, so
+`ml_wait_max_cpus()` would wait forever with SMP > 1. Set `QEMU_SMP=<n>` to
+override once AP startup exists. The default CPU is `Haswell`; `QEMU_CPU`
+overrides it.

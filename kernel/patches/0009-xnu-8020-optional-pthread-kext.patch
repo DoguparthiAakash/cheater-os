@@ -1,0 +1,40 @@
+diff --git a/bsd/pthread/pthread_shims.c b/bsd/pthread/pthread_shims.c
+index f97703d..c53a243 100644
+--- a/bsd/pthread/pthread_shims.c
++++ b/bsd/pthread/pthread_shims.c
+@@ -320,7 +320,14 @@ void
+ pthread_init(void)
+ {
+ 	if (!pthread_functions) {
+-		panic("pthread kernel extension not loaded (function table is NULL).");
++		/*
++		 * Cheater OS: the pthread kext (com.apple.kec.pthread) is not
++		 * part of this standalone kernel, so no function table has
++		 * been registered.  Boot continues; pthread syscalls remain
++		 * unavailable until the kext is built and loaded.
++		 */
++		printf("Cheater OS: no pthread kext; pthread syscalls unavailable\n");
++		return;
+ 	}
+ 	pthread_functions->pthread_init();
+ }
+@@ -328,13 +335,17 @@ pthread_init(void)
+ void
+ pth_proc_hashinit(proc_t p)
+ {
+-	pthread_functions->pth_proc_hashinit(p);
++	if (pthread_functions) {
++		pthread_functions->pth_proc_hashinit(p);
++	}
+ }
+ 
+ void
+ pth_proc_hashdelete(proc_t p)
+ {
+-	pthread_functions->pth_proc_hashdelete(p);
++	if (pthread_functions) {
++		pthread_functions->pth_proc_hashdelete(p);
++	}
+ }
+ 
+ /* syscall shims */

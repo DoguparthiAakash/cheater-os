@@ -1,5 +1,71 @@
+diff --git a/iokit/Kernel/CheaterPlatformExpert.cpp b/iokit/Kernel/CheaterPlatformExpert.cpp
+new file mode 100644
+index 0000000..c407279
+--- /dev/null
++++ b/iokit/Kernel/CheaterPlatformExpert.cpp
+@@ -0,0 +1,60 @@
++/*
++ * Cheater OS minimal platform expert.
++ * Provides a basic IOPlatformExpert implementation that matches the ACPI nub
++ * created by the device tree, preventing the IOPanicPlatform panic.
++ */
++#include <IOKit/IOPlatformExpert.h>
++#include <libkern/c++/OSContainers.h>
++#include <machine/machine_routines.h>
++
++#define super IODTPlatformExpert
++
++class CheaterPlatformExpert : public IODTPlatformExpert {
++    OSDeclareDefaultStructors(CheaterPlatformExpert);
++
++public:
++    // IODTPlatformExpert pure virtuals
++    virtual const char * deleteList( void ) APPLE_KEXT_OVERRIDE { return NULL; }
++    virtual const char * excludeList( void ) APPLE_KEXT_OVERRIDE { return NULL; }
++
++    // IOService overrides
++    virtual bool start( IOService * provider ) APPLE_KEXT_OVERRIDE;
++    virtual bool configure( IOService * provider ) APPLE_KEXT_OVERRIDE;
++};
++
++OSDefineMetaClassAndStructors( CheaterPlatformExpert, IODTPlatformExpert );
++
++bool
++CheaterPlatformExpert::start( IOService * provider )
++{
++    if (!super::start(provider)) {
++        return false;
++    }
++
++    // Basic platform initialization
++    kprintf("CheaterPlatformExpert: start()\n");
++
++    /*
++     * On x86 the enabled-CPU count normally comes from ACPI (AppleACPIPlatform
++     * calls ml_set_max_cpus()).  There is no ACPI driver yet, and
++     * PE_lockdown_iokit() waits for this value, so declare the boot CPU as the
++     * only online processor.  AP startup requires the future ACPI family.
++     */
++    ml_set_max_cpus(1);
++    kprintf("CheaterPlatformExpert: max_cpus=1 (UP bring-up)\n");
++
++    return true;
++}
++
++bool
++CheaterPlatformExpert::configure( IOService * provider )
++{
++    kprintf("CheaterPlatformExpert: configure()\n");
++    /*
++     * IODTPlatformExpert::configure() publishes NVRAM and expects a
++     * /options node from the device tree; xnu-loader does not create one.
++     * For bring-up, use the generic IOPlatformExpert configure, which
++     * publishes the "top-level" nubs from the device tree.
++     */
++    return IOPlatformExpert::configure(provider);
++}
 diff --git a/iokit/KernelConfigTables.cpp b/iokit/KernelConfigTables.cpp
-index 2b14eda..0e805c1 100644
+index 2b14eda..ea19598 100644
 --- a/iokit/KernelConfigTables.cpp
 +++ b/iokit/KernelConfigTables.cpp
 @@ -35,6 +35,12 @@
@@ -9,8 +75,8 @@ index 2b14eda..0e805c1 100644
 +    "     'IOClass'         = CheaterPlatformExpert;"
 +    "     'IOProviderClass' = IOPlatformExpertDevice;"
 +    "     'IONameMatch'     = ACPI;"
-+    "     'IOProbeScore'    = 10000;"
-+    "   }"
++    "     'IOProbeScore'    = 10000:32;"
++    "   },"
 +    "   {"
      "     'IOClass'         = IOPanicPlatform;"
      "     'IOProviderClass' = IOPlatformExpertDevice;"

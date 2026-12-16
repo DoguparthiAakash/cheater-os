@@ -1,0 +1,35 @@
+diff --git a/osfmk/i386/commpage/commpage.c b/osfmk/i386/commpage/commpage.c
+index 001fe16..77af2b1 100644
+--- a/osfmk/i386/commpage/commpage.c
++++ b/osfmk/i386/commpage/commpage.c
+@@ -516,7 +516,15 @@ commpage_populate_one(
+ 
+ 	next = 0;
+ 	commPagePtr = (char *)commpage_allocate( submap, (vm_size_t) area_used, uperm );
+-	*kernAddressPtr = commPagePtr;                          // save address either in commPagePtr32 or 64
++	/*
++	 * Cheater OS: do not publish the kernel address (commPagePtr32/64) yet.
++	 * The scheduler's thread_invoke() calls
++	 * commpage_update_mach_approximate_time() from timer interrupt context,
++	 * and that helper writes through commPagePtr32/64.  If an interrupt
++	 * arrives while the page is still being faulted in and written below,
++	 * the nested write faults inside a kernel trap and panics.  Publish the
++	 * pointer only once the whole page has been populated.
++	 */
+ 	commPageBaseOffset = base_offset;
+ 
+ 	*time_data = commpage_addr_of( _COMM_PAGE_TIME_DATA_START );
+@@ -558,6 +566,13 @@ commpage_populate_one(
+ 	if (next > _COMM_PAGE_END) {
+ 		panic("commpage overflow: next = 0x%08x, commPagePtr = 0x%p", next, commPagePtr);
+ 	}
++
++	/*
++	 * Cheater OS: the page is now fully populated and resident, so it is
++	 * safe for the update helpers (called from timer interrupt context) to
++	 * publish it.
++	 */
++	*kernAddressPtr = commPagePtr;
+ }
+ 
+ 

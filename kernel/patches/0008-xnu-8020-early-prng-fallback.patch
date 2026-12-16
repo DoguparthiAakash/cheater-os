@@ -1,0 +1,180 @@
+diff --git a/osfmk/prng/prng_random.c b/osfmk/prng/prng_random.c
+index c52f0ab..a281562 100644
+--- a/osfmk/prng/prng_random.c
++++ b/osfmk/prng/prng_random.c
+@@ -145,7 +145,18 @@ static struct {
+ 		     .strictFIPS = 0,
+ 	     }};
+ 
++/*
++ * Cheater OS: the kernel PRNG (cckprng) is normally registered by the
++ * corecrypto kext.  A standalone kernel has no kexts, so read_random() would
++ * follow a NULL prng_funcs entry.  Until a provider registers, serialize the
++ * built-in NIST HMAC-SHA256 DRBG used by early_random() and serve from it.
++ */
++static LCK_GRP_DECLARE(erandom_lck_grp, "early random");
++static LCK_SPIN_DECLARE(erandom_lock, &erandom_lck_grp);
++
+ static void read_erandom(void * buf, size_t nbytes);
++static void erandom_init(void);
++static void erandom_generate(void * buf, size_t nbytes);
+ 
+ /*
+  * Return a uniformly distributed 64-bit random number.
+@@ -186,57 +197,61 @@ uint64_t
+ early_random(void)
+ {
+ 	uint64_t result;
++
++	/*
++	 * This runs before the lock subsystem is initialized (vstart()), so it
++	 * must not take erandom_lock.  It is single-threaded by construction.
++	 */
++	erandom_init();
++	erandom_generate(&result, sizeof(result));
++
++	return result;
++}
++
++static void
++read_random_generate(uint8_t *buffer, size_t numbytes);
++
++static void
++erandom_init(void)
++{
+ 	uint64_t nonce;
+ 	int rc;
+ 	const char ps[] = "xnu early random";
+ 	static int init = 0;
+ 
+-	if (init == 0) {
+-		bootseed_init();
+-
+-		/* Init DRBG for NIST HMAC */
+-		ccdrbg_factory_nisthmac(&erandom.drbg_info, &erandom.drbg_custom);
+-		assert(erandom.drbg_info.size <= sizeof(erandom.drbg_state));
++	if (init != 0) {
++		return;
++	}
+ 
+-		/*
+-		 * Init our DBRG from the boot entropy and a timestamp as nonce
+-		 * and the cpu number as personalization.
+-		 */
+-		assert(sizeof(bootseed) > sizeof(nonce));
+-		nonce = ml_get_timebase();
+-		rc = ccdrbg_init(&erandom.drbg_info, (struct ccdrbg_state *)erandom.drbg_state, sizeof(bootseed), bootseed, sizeof(nonce), &nonce, sizeof(ps) - 1, ps);
+-		if (rc != CCDRBG_STATUS_OK) {
+-			panic("ccdrbg_init() returned %d", rc);
+-		}
++	bootseed_init();
+ 
+-		cc_clear(sizeof(nonce), &nonce);
++	/* Init DRBG for NIST HMAC */
++	ccdrbg_factory_nisthmac(&erandom.drbg_info, &erandom.drbg_custom);
++	assert(erandom.drbg_info.size <= sizeof(erandom.drbg_state));
+ 
+-		init = 1;
++	/*
++	 * Init our DBRG from the boot entropy and a timestamp as nonce
++	 * and the cpu number as personalization.
++	 */
++	assert(sizeof(bootseed) > sizeof(nonce));
++	nonce = ml_get_timebase();
++	rc = ccdrbg_init(&erandom.drbg_info, (struct ccdrbg_state *)erandom.drbg_state, sizeof(bootseed), bootseed, sizeof(nonce), &nonce, sizeof(ps) - 1, ps);
++	if (rc != CCDRBG_STATUS_OK) {
++		panic("ccdrbg_init() returned %d", rc);
+ 	}
+ 
+-	read_erandom(&result, sizeof(result));
++	cc_clear(sizeof(nonce), &nonce);
+ 
+-	return result;
++	init = 1;
+ }
+ 
+ static void
+-read_random_generate(uint8_t *buffer, size_t numbytes);
+-
+-static void
+-read_erandom(void * buf, size_t nbytes)
++erandom_generate(void * buf, size_t nbytes)
+ {
+ 	uint8_t * buffer_bytes = buf;
+ 	size_t n;
+ 	int rc;
+ 
+-	// We defer to the kernel PRNG after it has been installed and
+-	// initialized. This happens during corecrypto kext
+-	// initialization.
+-	if (prng_ready) {
+-		read_random_generate(buf, nbytes);
+-		return;
+-	}
+-
+ 	// The DBRG request size is limited, so we break the request into
+ 	// chunks.
+ 	while (nbytes > 0) {
+@@ -254,6 +269,24 @@ read_erandom(void * buf, size_t nbytes)
+ 	}
+ }
+ 
++static void
++read_erandom(void * buf, size_t nbytes)
++{
++	// We defer to the kernel PRNG after it has been installed and
++	// initialized. This happens during corecrypto kext
++	// initialization.
++	if (prng_ready) {
++		read_random_generate(buf, nbytes);
++		return;
++	}
++
++	/* No provider registered: use the built-in early DRBG. */
++	lck_spin_lock(&erandom_lock);
++	erandom_init();
++	erandom_generate(buf, nbytes);
++	lck_spin_unlock(&erandom_lock);
++}
++
+ void
+ read_frandom(void * buffer, u_int numBytes)
+ {
+@@ -296,6 +329,12 @@ random_cpu_init(int cpu)
+ void
+ read_random(void * buffer, u_int numbytes)
+ {
++	if (!prng_ready) {
++		/* Cheater OS: no corecrypto kext has registered a PRNG. */
++		read_erandom(buffer, numbytes);
++		return;
++	}
++
+ 	prng_funcs.refresh(prng_ctx);
+ 	read_random_generate(buffer, numbytes);
+ }
+@@ -346,6 +385,24 @@ write_random(void * buffer, u_int numbytes)
+ 	SHA256_Update(&ctx, buffer, numbytes);
+ 	SHA256_Final(seed, &ctx);
+ 
++	if (!prng_ready) {
++		int rc;
++
++		/* Cheater OS: reseed the built-in early DRBG until a
++		 * corecrypto provider registers the kernel PRNG. */
++		lck_spin_lock(&erandom_lock);
++		erandom_init();
++		rc = ccdrbg_reseed(&erandom.drbg_info,
++		    (struct ccdrbg_state *)erandom.drbg_state,
++		    sizeof(seed), seed, 0, NULL);
++		lck_spin_unlock(&erandom_lock);
++		if (rc != CCDRBG_STATUS_OK) {
++			panic("write_random ccdrbg error %d", rc);
++		}
++		cc_clear(sizeof(seed), seed);
++		return 0;
++	}
++
+ 	prng_funcs.reseed(prng_ctx, sizeof(seed), seed);
+ 	cc_clear(sizeof(seed), seed);
+ 

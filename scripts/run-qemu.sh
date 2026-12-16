@@ -44,7 +44,11 @@ fi
 ARGS=(
     -machine q35
     -m 2048
-    -smp 2
+    # XNU starts secondary CPUs through the platform expert's ACPI/MADT
+    # driver.  CheaterPlatformExpert is a bring-up stub and does not bring
+    # APs up yet, so ml_wait_max_cpus() would wait forever with SMP > 1.
+    # Override with QEMU_SMP once AP startup is implemented.
+    -smp "${QEMU_SMP:-1}"
     # XNU's Skylake code path divides by CPUID leaf 0x15's TSC divisor,
     # which QEMU/TCG leaves at zero.  Haswell takes the generic path, where
     # patch 0004 supplies a fallback bus ratio.  Override with QEMU_CPU.
