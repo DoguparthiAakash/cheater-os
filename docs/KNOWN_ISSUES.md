@@ -16,49 +16,93 @@ This file lists real, current limitations. It is not a wish list.
    error must be read from the log.
 5. **The symbol-set export lists are Apple-build-specific.** Three stale entries
    are removed by patch 0003. Future XNU updates may need similar audits.
+6. **PDACPIPlatform and IOACPIFamily are not built.** They were fetched but
+   cannot be built with the Command Line Tools alone, and are not linked into
+   the kernel. The current platform expert is a small built-in bring-up driver
+   (patch 0007), not a complete ACPI implementation.
+7. **Patches 0013 and 0016 were folded into 0018.** The numbering has gaps
+   because those earlier mockfs patches were absorbed by the CheaterFS-aware
+   mockfs rewrite (`0018-xnu-8020-mockfs-cheaterfs-archive-root.patch`).
 
 ## Boot
 
-6. **The kernel does not reach BSD yet.** The loader and kernel boot in
-   QEMU/OVMF, but the kernel panics at
-   `IOPlatformExpert.cpp:2314` (`Unable to find driver for this platform:
-   "ACPI"`) because no platform expert is present.
-7. **Platform kexts are not integrated.** PDACPIPlatform and IOACPIFamily are
-   fetched but are not linked into the kernel image and are not loaded as
-   kexts. This is the current boot blocker.
-8. **`/sbin/launchd` is a symlink to `cheater-init`.** It is not a launchd
-   implementation and does not speak launchd's private protocols.
-9. **The root image is HFS+ and unencrypted.** Encryption and a read-only root
-   are later milestones.
-10. **Secure Boot is disabled.** The OVMF image is for development only.
+8. **The root filesystem is a read-only mockfs CheaterFS archive.** The root
+   device (`md0`) is a CheaterFS archive built by `scripts/mkcheaterfs.py` and
+   parsed into an in-memory tree by patch 0018. The HFS+ image
+   (`build/rootfs.img`) is built but cannot be mounted because no HFS kext is
+   linked or loaded.
+9. **No kexts are loaded.** The kernel is a standalone `MH_EXECUTE` image
+   with built-in drivers only. This forces several bring-up measures:
+   - patch 0008 serves randomness from the built-in early DRBG instead of
+     corecrypto's `cckprng`;
+   - patch 0009 leaves pthread syscalls unavailable (no pthread kext);
+   - patch 0011 skips TCP Fast Open key setup while `g_crypto_funcs` is NULL;
+   - patch 0014 guards missing `IOMedia`/`IOBlockStorageDriver` meta classes;
+   - patch 0015 uses the built-in SHA-256 when corecrypto is not registered;
+   - patch 0017 registers the ramdisk through the permanent physmap.
+10. **The platform expert is UP-only.** `CheaterPlatformExpert` calls
+    `ml_set_max_cpus(1)` and does not start APs, so QEMU defaults to `-smp 1`.
+    `ml_wait_max_cpus()` would block with SMP > 1 until an ACPI/MADT-aware
+    platform expert brings secondary CPUs up.
+11. **The platform expert is a bring-up shim.** It satisfies I/O Kit matching
+    and publishes the loader's top-level device-tree nubs, but it is not the
+    final ACPI/PCI/timer implementation.
+12. **No real storage or HFS+ driver.** `md0` block I/O reaches the mockfs
+    archive through the built-in memory-disk path; there is no AHCI, virtio or
+    HFS+ stack.
+13. **`/sbin/launchd` is a copy of `cheater-init` in the CheaterFS archive.**
+    The packer dereferences the symlink because mockfs has no symlink node
+    type. It is not a launchd implementation and does not speak launchd's
+    private protocols.
+14. **The root image is unencrypted and Secure Boot is disabled.** OVMF is used
+    for development only.
+15. **Scripted serial input interleaves with output.** When commands are piped
+    into QEMU's serial stdio faster than the shell consumes them, the tty line
+    discipline echoes later input while earlier output is still being written.
+    Each command still executes correctly, and interactive typing (waiting for
+    the prompt) is not affected.
 
 ## Userspace
 
-11. **No libc.** Programs use `libcheater` and raw syscalls. There is no
+16. **No libc.** Programs use `libcheater` and raw syscalls. There is no
     `malloc`, `printf`, locale, threading or environment management layer.
-12. **Static binaries only.** There is no dyld and no shared library support.
-13. **No job control or signals in the shell.** Ctrl-C handling is local to the
-    line editor; pipelines and background jobs are not implemented.
-14. **`ls` does not show permissions or sizes.** It uses `getdirentries64` and
+17. **Static binaries only.** There is no dyld and no shared library support.
+18. **No job control or signals in the shell.** Ctrl-C handling is local to the
+    line editor; pipelines and background jobs are not implemented. The shell
+    relies on the tty line discipline for input echo; backspace edits the
+    shell's buffer but does not redraw the erased character itself.
+19. **`ls` does not show permissions or sizes.** It uses `getdirentries64` and
     `d_type`; a full `stat64` formatter is not written yet.
-15. **The shell has no history or tab completion.** It is intentionally small.
-16. **The host smoke test is not a kernel test.** Passing on macOS validates the
-    syscall wrappers and logic, not Cheater's boot.
+20. **The shell has no history or tab completion.** It is intentionally small.
+21. **The host smoke test is not a kernel test.** Passing on macOS validates the
+    syscall wrappers and logic; the QEMU boot log is the kernel/userspace test.
+22. **Raw `fork` ABI is Darwin-specific.** XNU's raw fork syscall returns the
+    child PID in `rax` to both processes and sets `rdx=1` in the child.
+    `libcheater`'s `cheater_fork()` converts this to PID/0; programs bypassing
+    that wrapper must do the same.
+23. **`/etc/rc` and `/etc/fstab` are placeholders.** `cheater-init` does not
+    parse them; `/dev` is populated by devfs, not the archive.
 
 ## Graphics and desktop
 
-17. **No compositor or graphics stack exists yet.** Branding and design are
+24. **No compositor or graphics stack exists yet.** Branding and design are
     present; Velocity is a specification at this point.
-18. **No framebuffer driver.** The QEMU display path is not implemented.
+25. **No framebuffer driver.** The QEMU display path is not implemented.
 
 ## Security
 
-19. **No sandbox, SIP, encryption, notarization or T2 support.** See
+26. **No sandbox, SIP, encryption, notarization or T2 support.** See
     `docs/SECURITY.md`.
-20. **Development kexts, if added, are unsigned.** Do not treat the first image
+27. **The serial shell runs as root with no authentication.** Do not expose the
+    QEMU serial console or add networking to an untrusted environment.
+28. **Development kexts, if added, are unsigned.** Do not treat the first image
     as a secure system.
 
-## Documentation
+## Repository
 
-21. **Some documents describe target state, not implemented state.** The
+29. **GitHub push is blocked on host credentials.** `git push origin master`
+    currently fails with
+    `fatal: could not read Username for 'https://github.com': Device not configured`.
+    No `gh` CLI, SSH key or stored HTTPS credential is available on the host.
+30. **Some documents describe target state, not implemented state.** The
     `PROGRESS`, `TEST_RESULTS` and `KNOWN_ISSUES` files are the source of truth.

@@ -1,0 +1,30 @@
+diff --git a/iokit/Kernel/IOService.cpp b/iokit/Kernel/IOService.cpp
+index bf327a1..5abdcdc 100644
+--- a/iokit/Kernel/IOService.cpp
++++ b/iokit/Kernel/IOService.cpp
+@@ -5023,7 +5023,11 @@ IOService::publishHiddenMedia(IOService * parent)
+ 	bool                wasHiding;
+ 
+ 	iomediaClass = OSMetaClass::getMetaClassWithName(gIOMediaKey);
+-	assert(iomediaClass);
++	/* Cheater OS: IOMedia is a kext class that is not linked into the
++	 * monolithic bring-up kernel.  There are no hidden media to publish. */
++	if (!iomediaClass) {
++		return;
++	}
+ 
+ 	LOCKWRITENOTIFY();
+ 	wasHiding = gIOServiceHideIOMedia;
+@@ -5076,7 +5080,11 @@ IOService::setRootMedia(IOService * root)
+ 	bool unhide;
+ 
+ 	ioblockstoragedriverClass = OSMetaClass::getMetaClassWithName(gIOBlockStorageDriverKey);
+-	assert(ioblockstoragedriverClass);
++	/* Cheater OS: IOBlockStorageDriver is a kext class that is not linked
++	 * into the monolithic bring-up kernel. */
++	if (!ioblockstoragedriverClass) {
++		root = NULL;
++	}
+ 
+ 	while (root) {
+ 		if (root->metaCast(ioblockstoragedriverClass)) {

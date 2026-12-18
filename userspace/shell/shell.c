@@ -47,7 +47,6 @@ static int read_line(char *buf, int cap)
         if (c == 0x7f || c == '\b') {
             if (len > 0) {
                 len--;
-                out("\b \b");
             }
             continue;
         }
@@ -59,7 +58,6 @@ static int read_line(char *buf, int cap)
         }
         if (len + 1 < cap) {
             buf[len++] = c;
-            cheater_write(1, &c, 1);
         }
     }
 }
@@ -259,15 +257,18 @@ static int run_external(int argc, char **argv)
 {
     char path[512];
     path_join("/bin", argv[0], path, sizeof(path));
-    if (cheater_open(path, CHEATER_O_RDONLY, 0) < 0) {
+    int probe = cheater_open(path, CHEATER_O_RDONLY, 0);
+    if (probe < 0) {
         path_join("/usr/bin", argv[0], path, sizeof(path));
-        if (cheater_open(path, CHEATER_O_RDONLY, 0) < 0) {
+        probe = cheater_open(path, CHEATER_O_RDONLY, 0);
+        if (probe < 0) {
             out("csh: command not found: ");
             out(argv[0]);
             out("\n");
             return 127;
         }
     }
+    cheater_close(probe);
 
     int pid = cheater_fork();
     if (pid == 0) {

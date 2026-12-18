@@ -147,8 +147,26 @@ static inline int cheater_getgid(void)
 { return (int)cheater_syscall0(CHEATER_SYS_getgid); }
 static inline int cheater_getegid(void)
 { return (int)cheater_syscall0(CHEATER_SYS_getegid); }
+/*
+ * XNU's raw fork syscall returns the child pid in rax to both processes and
+ * distinguishes the child with rdx == 1 (rdx == 0 in the parent).  libsyscall's
+ * __fork stub converts that to the POSIX 0-in-child result; do the same here.
+ */
 static inline int cheater_fork(void)
-{ return (int)cheater_syscall0(CHEATER_SYS_fork); }
+{
+    register long rax __asm__("rax") = CHEATER_BSD_SYSCALL(CHEATER_SYS_fork);
+    register unsigned long childflag __asm__("rdx") = 0;
+    unsigned long err;
+
+    __asm__ volatile("syscall\n\tsetc %b2"
+                     : "+a"(rax), "+d"(childflag), "=r"(err)
+                     :
+                     : "rcx", "r11", "memory");
+    if (err & 0xff) {
+        return -(int)rax;
+    }
+    return childflag ? 0 : (int)rax;
+}
 static inline int cheater_execve(const char *path, char *const argv[], char *const envp[])
 { return (int)cheater_syscall3(CHEATER_SYS_execve, (long)path, (long)argv, (long)envp); }
 static inline int cheater_wait4(int pid, int *status, int options, void *rusage)

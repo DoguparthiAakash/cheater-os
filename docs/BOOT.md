@@ -8,26 +8,32 @@ EFI variable store or host boot loader is touched.
 Media layout:
 
 ```
-esp.img (FAT, GPT or plain FAT image)
+esp.img (128 MB raw FAT16)
 ├── EFI/
 │   └── BOOT/
 │       ├── BOOTX64.EFI     xnu-loader
 │       ├── kernel          Mach-O XNU kernel
 │       └── boot-args.txt   loader boot arguments
-└── ramdisk.img             root device payload
+└── ramdisk.img             CheaterFS root archive (mockfs)
 ```
 
 `xnu-loader` searches every SimpleFileSystem volume for
 `\EFI\BOOT\kernel` and `\ramdisk.img`. It can also fetch them over TFTP, but
 Cheater OS uses local media for reproducible tests.
 
-During early bring-up `ramdisk.img` is the static `cheater-init` Mach-O
-executable, and the kernel mounts it with its built-in `mockfs` filesystem:
-mockfs exposes the root device as `/sbin/launchd`, so XNU's init process is
-`cheater-init`. The 64 MB HFS+ image with the full staged directory tree
-(`/sbin/cheater-init`, `/bin/csh-cheater`, `/usr/bin/cheaterfetch`, `/etc`)
-is still built as `build/rootfs.img`; it is the target for the multi-file root
-filesystem path and is not what the current ESP boots.
+`ramdisk.img` is the CheaterFS archive built by `scripts/mkcheaterfs.py` from
+the staged root (`build/mockfs.img`). XNU mounts it through its extended
+built-in `mockfs` filesystem (patch 0018): mountroot reads the device with
+`VNOP_READ`, parses the header and fixed-size entry table, and builds an
+in-memory tree with real POSIX modes, fileids, directories, `readdir`, and
+`blockmap` extents over the archive. `/sbin/launchd` is stored as a regular-file
+copy of `cheater-init`; the archive contains `/bin/csh-cheater`,
+`/usr/bin/cheaterfetch`, `/etc/*` and the directory hierarchy. The root `/dev`
+node is created by mockfs as the devfs mountpoint and is skipped by the packer.
+
+The 64 MB HFS+ image with the same staged tree (`build/rootfs.img`) is still
+built by `make rootfs` for the future HFS+ root path; it is not what the
+current ESP boots.
 
 ## Loader responsibilities
 
@@ -49,9 +55,15 @@ patches in `boot/patches/` and applied by `scripts/build-bootloader.sh`:
 - `0001-xnu-loader-enable-local-ramdisk.patch` enables `load_ramdisk()` for
   local `ramdisk.img`, publishes its physical range in the `/chosen/memory-map`
   `RAMDisk` property, and appends `rd=md0` to the kernel boot arguments when a
-  ramdisk was loaded. The pinned upstream commit had these three pieces
-  commented out and its append helper appended only a space instead of
-  `" rd=md0"`.
+  ramdisk was loaded. It also relocates the EFI memory map, splits the
+  descriptors overlapping the ramdisk so its pages are `EfiReservedMemoryType`
+  (XNU's physical allocator must not reuse them), and fixes the descriptor
+  coalescing index so adjacent same-type ranges actually merge. The pinned
+  upstream commit had the ramdisk pieces commented out and its append helper
+  appended only a space instead of `" rd=md0"`.
+- `0002-xnu-loader-relink-when-objects-change.patch` makes the linked
+  `BOOTX64.EFI` depend on the actual loader objects, so edits to `xnu-loader`
+  are not silently ignored when only the source changes.
 
 ## QEMU invocation
 
@@ -59,7 +71,7 @@ patches in `boot/patches/` and applied by `scripts/build-bootloader.sh`:
 
 ```sh
 qemu-system-x86_64 \
-  -machine q35 -m 2048 -smp 2 -cpu max \
+  -machine q35 -m 2048 -smp 1 -cpu Haswell \
   -drive if=pflash,format=raw,readonly=on,file=$QEMU/share/qemu/edk2-x86_64-code.fd \
   -drive if=pflash,format=raw,file=build/image/OVMF_VARS.fd \
   -drive format=raw,file=build/image/esp.img \
@@ -70,41 +82,52 @@ A writable copy of the firmware variable store is kept per image so that the
 host firmware state is never mutated. `make debug` adds `-s -S` and leaves the
 CPU stopped until a GDB client connects.
 
+QEMU defaults to `-smp 1` because `CheaterPlatformExpert` is a UP-only
+bring-up driver (`ml_set_max_cpus(1)`); override with `QEMU_SMP=<n>` only
+after secondary-CPU startup exists. The default CPU is `Haswell`; override
+with `QEMU_CPU`.
+
 ## Expected milestones
 
-| Milestone | Evidence |
+| Milestone | Evidence in `build/logs/qemu-boot26.out` |
 |---|---|
 | Loader starts | Loader serial banner and kernel size |
 | Mach-O accepted | Segment table and entry point in the serial log |
 | Kernel entry | XNU early boot messages / panic |
-| Platform expert | ACPI and interrupt initialization messages |
-| Root mount | `BSD root: md0` and mockfs boot messages |
-| PID 1 | `cheater-init: PID 1` banner |
-| Shell | `cheater:` prompt and `help` output |
+| Platform expert | `CheaterPlatformExpert: max_cpus=1 (UP bring-up)` and I/O Kit registry |
+| Root mount | `Added memory device md0/rmd0 ...`, `BSD root: md0, major 1, minor 0` |
+| PID 1 | `load_init_program: attempting to load /sbin/launchd`, `cheater-init: PID 1` |
+| Shell | `Cheater Shell 0.1.0` banner and `cheater:/$` prompt; `uname`, `ls`, `cat`, `cheaterfetch` produce real output |
 
-Each row becomes true only when the corresponding serial output has been
-captured in `docs/TEST_RESULTS.md`. See that file for the current boot state;
-the loader and real XNU kernel boot under QEMU/OVMF.
+Each row is true only because the corresponding serial output was captured in
+`docs/TEST_RESULTS.md`. The real XNU kernel boots under QEMU/OVMF into the
+Cheater shell on a multi-file CheaterFS archive.
 
 ## Boot arguments
 
-`\EFI\BOOToot-args.txt` supplies `-v debug=0x8 keepsyms=1 serial=3`; when a
+`\EFI\BOOT\boot-args.txt` supplies `-v debug=0x8 keepsyms=1 serial=3`; when a
 ramdisk is found the loader appends `rd=md0` unless an `rd=` argument is
 already present. The loader also creates `/chosen/boot-args` and the rest of
 the XNU device tree from the EFI environment. Do not copy macOS boot arguments
 blindly; XNU 8020 accepts many but not all.
 
+The kernel registers the ramdisk device with the permanent physmap
+(`patch 0017`): a UEFI-loaded ramdisk can sit above the low memory covered by
+`ml_static_ptovirt()`, so `IOFindBSDRoot()` computes the kernel virtual
+address as `ramdParms[0] + physmap_base`.
+
 ## Platform kexts
 
-XNU on generic x86_64 needs at least:
+A complete x86_64 XNU system eventually needs:
 
 - an ACPI platform expert (`PDACPIPlatform` / `IOACPIFamily` from PureDarwin);
 - interrupt, timer and console support;
-- a root device path for the ramdisk.
+- a root device path for the ramdisk or disk.
 
-These are not yet integrated into the kernel build. The first loader test may
-therefore stop early with a kernel panic or a missing-platform message. That is
-a valid, documented result: it proves the loader reached XNU.
+For the first boot these are replaced by the small built-in
+`CheaterPlatformExpert` (patch 0007) and the loader-provided memory-disk
+device. PDACPIPlatform and IOACPIFamily are still not integrated because they
+cannot be built with the Command Line Tools alone.
 
 ## Security notes
 
@@ -112,3 +135,4 @@ a valid, documented result: it proves the loader reached XNU.
 - No host disk is passed through.
 - Networking is disabled in the base `run` target.
 - A writable OVMF variable store is generated inside `build/image/`.
+- The serial shell is unauthenticated root; it is a development console.

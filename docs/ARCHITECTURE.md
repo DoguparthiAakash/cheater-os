@@ -40,7 +40,11 @@ subsystems are preserved:
 
 Cheater modifications are confined to version-controlled patches under
 `kernel/patches/`. Upstream source is not treated as editable; patches explain
-why each change exists.
+why each change exists. The current root filesystem is a read-only CheaterFS
+archive (magic `CHFS0001`, 512-byte header, fixed 256-byte entries, 512-byte
+aligned file extents) parsed by extended mockfs at mountroot; `build/mockfs.img`
+is packed by `scripts/mkcheaterfs.py` and copied to the ESP as `ramdisk.img`.
+The HFS+ image at `build/rootfs.img` is built but not mounted yet.
 
 ## Userspace
 
@@ -56,24 +60,34 @@ Programs are static Mach-O x86_64 executables linked with `ld -static -e
 _start`. They do not use dyld, libSystem or Apple frameworks. This keeps the
 first boot surface small and makes the ABI auditable.
 
-XNU's `bsd_init` looks for `/sbin/launchd`. In the first image, that path is a
-symlink to `cheater-init`. It is not a reimplementation of launchd; it performs
-the PID 1 duties this system needs today (console setup, shell supervision).
-A real service manager is a later milestone.
+XNU's `bsd_init` looks for `/sbin/launchd`. The staging tree makes that a
+symlink to `cheater-init`, and the CheaterFS packer dereferences it into a
+regular-file copy because mockfs has no symlink node type. It is not a
+reimplementation of launchd; it performs the PID 1 duties this system needs
+today (console setup, fork/exec of the shell, wait and restart). A real service
+manager is a later milestone.
 
 ## Boot flow
 
 1. OVMF enumerates the FAT ESP and runs `EFI/BOOT/BOOTX64.EFI`.
 2. The loader reads `EFI/BOOT/kernel` and `ramdisk.img` from the ESP.
 3. It parses the Mach-O, reserves the kernel region, copies segments, builds
-   `boot_args` and the device tree, exits boot services and jumps to XNU.
-4. XNU initializes Mach, BSD and I/O Kit, mounts the root image and starts
-   `/sbin/launchd` (our `cheater-init`).
-5. `cheater-init` opens `/dev/console`, prints the banner and starts
-   `csh-cheater`.
+   a contiguous EFI memory map in which the ramdisk pages are reserved and
+   coalesced, loads the ramdisk into recorded physical pages, builds `boot_args`
+   and the device tree (including `/chosen/memory-map` `RAMDisk` and `rd=md0`),
+   exits boot services and jumps to XNU.
+4. XNU initializes Mach, BSD and I/O Kit (with the built-in
+   `CheaterPlatformExpert`), registers the ramdisk as `md0` through the kernel
+   physmap, and mounts it with mockfs.
+5. Extended mockfs reads the CheaterFS archive from `md0`, builds the in-memory
+   file/directory tree plus the `/dev` devfs mountpoint, and XNU's
+   `load_init_program` loads `/sbin/launchd` (a copy of `cheater-init`).
+6. `cheater-init` opens `/dev/console`, prints the banner, forks and execs
+   `/bin/csh-cheater` loaded from the same archive, and restarts it if it
+   exits.
 
-Every step after (2) is a milestone with its own test log. The repository does
-not claim a step passed because the code exists.
+This flow is verified end to end in `build/logs/qemu-boot26.out`. The
+repository does not claim a step passed because the code exists.
 
 ## Build layering
 
@@ -86,7 +100,8 @@ kernel/patches/*.patch ───────────────┤ XNU buil
                                       ▼
                               build/kernel/kernel.release
 scripts/build-userspace.sh ──► build/userspace/bin/*
-scripts/build-rootfs.sh ─────► build/rootfs.img
+scripts/build-rootfs.sh ─────► build/rootfs/ + build/mockfs.img (CheaterFS)
+                               + build/rootfs.img (HFS+ future)
 scripts/build-bootloader.sh ─► build/bootloader/BOOTX64.EFI
 scripts/build-image.sh ──────► build/image/esp.img
 ```

@@ -55,6 +55,13 @@ echo "Root filesystem staged at $STAGE"
 echo "Files:"
 find "$STAGE" -type f -o -type l | sed "s|$STAGE|  |"
 
+# mockfs bring-up ramdisk: pack the staged root into a read-only CheaterFS
+# archive.  XNU's extended mockfs parses this archive at mountroot time and
+# exposes /sbin/launchd, /bin/csh-cheater, /usr/bin/cheaterfetch, /etc/* and
+# the directory hierarchy (with /dev provided by the built-in devfs mountpoint).
+MOCKFS_IMG="$ROOT/build/mockfs.img"
+python3 "$ROOT/scripts/mkcheaterfs.py" "$STAGE" "$MOCKFS_IMG"
+
 if [ "${SKIP_IMAGE:-0}" = "1" ]; then
     echo "SKIP_IMAGE=1: not creating $IMG"
     exit 0
@@ -73,11 +80,5 @@ mv "$IMG.dmg" "$IMG"
 
 echo "Root image: $IMG"
 ls -lh "$IMG"
-
-# mockfs bring-up ramdisk: the root device is itself a Mach-O executable,
-# exposed as /sbin/launchd by XNU's built-in mockfs.  Keep the full HFS+
-# image above for the future HFS+ root path.
-MOCKFS_IMG="$ROOT/build/mockfs.img"
-install -m 0644 "$BIN/cheater-init" "$MOCKFS_IMG"
-echo "mockfs payload: $MOCKFS_IMG (cheater-init as /sbin/launchd)"
-file "$MOCKFS_IMG"
+echo "mockfs payload: $MOCKFS_IMG (CheaterFS archive)"
+ls -lh "$MOCKFS_IMG"

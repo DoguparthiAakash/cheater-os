@@ -31,12 +31,17 @@ only after a command has actually been run. See `docs/PROGRESS.md`,
 | Branding assets | Implemented; canonical leaping-jaguar logo installed |
 | iig compatibility tool | Built from PureDarwin iig-tools |
 | `libfirehose_kernel.a` | Built from Apple libdispatch source |
-| Userspace / PID 1 / shell | Built as static Mach-O; shell smoke-tested on the host |
+| Userspace / PID 1 / shell | Built as static Mach-O; running under Cheater in QEMU (boot 26) |
 | UEFI bootloader | **Built** — `build/bootloader/BOOTX64.EFI` (PE32+ EFI) |
 | EFI system image | **Built** — `build/image/esp.img` (128 MB FAT16) |
-| QEMU boot | First boot attempt running; results recorded in `docs/TEST_RESULTS.md` |
+| QEMU boot | **PASS** — real XNU mounts a multi-file CheaterFS ramdisk via mockfs, runs `cheater-init` (PID 1) and `csh-cheater`; `uname`, `ls`, `cat /etc/cheater-release`, `cheaterfetch`, `echo`, `pwd`, `help`, `exit` verified |
+| Host tests | **PASS** — `make test` (binaries, shell built-ins, `cheaterfetch`, CheaterFS archive format) |
 
-Nothing in this repository claims to boot or run yet unless a log in
+See `build/logs/qemu-boot26.out` and `docs/TEST_RESULTS.md` for the verified
+serial session. The root is currently a read-only CheaterFS archive parsed by
+extended mockfs; HFS+, real kexts (corecrypto/pthread/ACPI/storage), SMP and
+graphics are not implemented yet and are tracked in `docs/KNOWN_ISSUES.md`.
+Nothing in this repository claims a feature works unless a log in
 `docs/TEST_RESULTS.md` says so.
 
 ## Why XNU 8020?
@@ -77,12 +82,18 @@ make doctor       # inspect host, SDKs, tools and disk space
 make fetch        # clone only the pinned sources that are needed
 make toolchain    # build iig and prepare the compatibility SDK
 make kernel       # build the XNU kernel (incremental)
+make userspace    # build static Mach-O init, shell and cheaterfetch
+make rootfs       # stage the root and pack the CheaterFS archive
+make bootloader   # build the GNU-EFI xnu-loader
+make image        # assemble the UEFI ESP image
+make run          # boot under QEMU/OVMF (or: make debug)
 make test         # run host-side checks that actually exist
 ```
 
-QEMU targets become meaningful once `qemu-system-x86_64`, OVMF and the GNU-EFI
-cross tools are available. `make doctor` reports exactly what is missing and
-never installs anything.
+QEMU boot defaults to `-smp 1` and `-cpu Haswell` because the built-in
+platform expert is a UP-only bring-up driver and QEMU/TCG leaves the Skylake
+TSC divisor at zero. `make doctor` reports exactly what is installed and never
+installs anything.
 
 ## Licensing
 

@@ -21,6 +21,9 @@ make configure
 make kernel
 make userspace
 make rootfs
+make bootloader
+make image
+make run    # optional: boot in QEMU/OVMF
 ```
 
 Artifacts:
@@ -30,8 +33,9 @@ Artifacts:
 | `build/kernel/kernel.release` | XNU Mach-O kernel |
 | `build/userspace/bin/` | `cheater-init`, `csh-cheater`, `cheaterfetch` |
 | `build/rootfs/` | staged root filesystem |
-| `build/rootfs.img` | raw HFS+ root image |
-| `build/bootloader/BOOTX64.EFI` | UEFI loader (once built) |
+| `build/mockfs.img` | CheaterFS archive packed from the staged root (mockfs root, copied to the ESP as `ramdisk.img`) |
+| `build/rootfs.img` | raw HFS+ root image (built for the future HFS+ path; not booted yet) |
+| `build/bootloader/BOOTX64.EFI` | UEFI loader |
 | `build/image/esp.img` | FAT ESP image for QEMU |
 
 ## Targets
@@ -125,6 +129,22 @@ The full log is written to `build/logs/xnu-8020-build.log`.
 11. `0011-xnu-8020-tcp-tfo-requires-crypto-kext.patch` — skips TCP Fast Open
    cookie key setup and generation while `g_crypto_funcs` is NULL (it is
    registered by the corecrypto kext).
+12. `0012-xnu-8020-enable-mockfs-root.patch` — adds `mockfs` to the x86_64
+   filesystem configuration so `md0` has a root filesystem.
+13. `0014-xnu-8020-iokit-guard-missing-storage-kext-classes.patch` — guards
+   `IOMedia` / `IOBlockStorageDriver` meta-class lookups when those kext
+   classes are not linked into the standalone kernel.
+14. `0015-xnu-8020-sha256-builtin-fallback.patch` — uses the built-in SHA-256
+   implementation when the corecrypto kext has not registered `g_crypto_funcs`.
+15. `0017-xnu-8020-use-physmap-for-ramdisk.patch` — registers the loader's
+   ramdisk with `mdevadd` through the permanent kernel physmap instead of
+   `ml_static_ptovirt()`.
+16. `0018-xnu-8020-mockfs-cheaterfs-archive-root.patch` — rewrites mockfs
+   (`mockfs_fsnode.h`, `mockfs_fsnode.c`, `mockfs_vfsops.c`, `mockfs_vnops.c`)
+   to parse a CheaterFS archive (`CHFS0001`) at mountroot and expose a
+   read-only named tree with POSIX attributes, `readdir`, and archive-extent
+   `blockmap`/`pagein`. This absorbs the earlier patches numbered 0013 and
+   0016; those numbers are retired and not reused.
 
 The script is idempotent. A fresh `make fetch --force` followed by `make
 configure` reproduces the tree.
@@ -159,6 +179,16 @@ Implementation notes:
 If a tool is missing, the target fails with the exact missing command rather
 than pretending to succeed.
 
+Loader changes are kept as patches in `boot/patches/`, applied by
+`scripts/build-bootloader.sh`:
+
+- `0001-xnu-loader-enable-local-ramdisk.patch` — enables local `ramdisk.img`
+  loading, publishes `/chosen/memory-map` `RAMDisk`, appends `rd=md0`, reserves
+  the ramdisk range in the relocated EFI memory map, and fixes descriptor
+  coalescing.
+- `0002-xnu-loader-relink-when-objects-change.patch` — makes `BOOTX64.EFI`
+  depend on the loader objects themselves so source edits trigger a relink.
+
 ## Cleaning
 
 `make clean` removes kernel, userspace, rootfs and image outputs but keeps the
@@ -176,6 +206,21 @@ wanted.
 - If `libfirehose_kernel.a` is missing, run `make toolchain`. A clean kernel
   link will fail without it.
 
+## Root filesystem
+
+`make rootfs` stages the userspace and root layout under `build/rootfs/` and
+runs `scripts/mkcheaterfs.py` to pack it into `build/mockfs.img`, a read-only
+CheaterFS archive. `make image` copies that archive to the ESP as
+`ramdisk.img`. When booting, XNU's extended mockfs (patch 0018) parses the
+archive at mountroot; the top-level `/dev` directory is skipped by the packer
+because devfs mounts over mockfs's built-in `/dev` node, and symlinks are
+dereferenced into regular-file copies (so `/sbin/launchd` is a copy of
+`cheater-init`).
+
+`make rootfs` also creates the 64 MB HFS+ image `build/rootfs.img` with
+`hdiutil`. That image is kept for the future HFS+ root path and is not what the
+current ESP boots.
+
 ## Booting
 
 `make run` boots `build/image/esp.img` under QEMU/OVMF with `-smp 1` by
@@ -183,4 +228,6 @@ default. XNU starts secondary CPUs from the platform expert's ACPI driver;
 `CheaterPlatformExpert` is a bring-up stub and does not bring APs up, so
 `ml_wait_max_cpus()` would wait forever with SMP > 1. Set `QEMU_SMP=<n>` to
 override once AP startup exists. The default CPU is `Haswell`; `QEMU_CPU`
-overrides it.
+overrides it. The validated boot log is `build/logs/qemu-boot26.out`, which
+reaches the `csh-cheater` prompt and runs `uname`, `ls`, `cat`,
+`cheaterfetch` and other commands.

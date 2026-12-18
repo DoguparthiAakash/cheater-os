@@ -5,9 +5,10 @@ compositor and shell, not a macOS theme and not a web application.
 
 ## Current state
 
-The branding, wallpaper and design direction exist. No Velocity binary is
-built or running yet. This document defines the target so the graphics and
-userspace work has a concrete destination.
+The branding, wallpaper and design direction exist. The system now boots to
+the `csh-cheater` shell on the serial console, but no Velocity binary is built
+or running yet. This document defines the target so the graphics and userspace
+work has a concrete destination.
 
 ## Layout
 

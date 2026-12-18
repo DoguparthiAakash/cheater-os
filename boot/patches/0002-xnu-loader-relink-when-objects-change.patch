@@ -1,0 +1,13 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 91c4f6b..0b59f85 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -118,7 +118,7 @@ add_custom_command(
+           -lefi
+           -T ${GNU_EFI_LDS}
+           $<$<BOOL:${LIBGCC_FILE}>:${LIBGCC_FILE}>
+-  DEPENDS loader_objs
++  DEPENDS loader_objs $<TARGET_OBJECTS:loader_objs>
+   VERBATIM
+ )
+ 

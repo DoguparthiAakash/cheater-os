@@ -16,6 +16,13 @@ the components marked `used: true` by default.
 
 Build-host tools:
 
+## Build-host tools
+
+No additional dependencies were introduced for the CheaterFS root: the archive
+packer (`scripts/mkcheaterfs.py`) uses only the Python 3 standard library, and
+the kernel parser (patch 0018) is built into XNU. The host QEMU target uses
+`-smp 1` and `-cpu Haswell` by default (see `docs/DECISIONS.md` D-014).
+
 | Tool | Source | Notes |
 |---|---|---|
 | clang / ld / mig | Xcode Command Line Tools | Apple clang 17 |
@@ -36,8 +43,8 @@ Build-host tools:
 | dyld | `dyld-852.2` | Not needed for static first userspace |
 | launchd | `launchd-842.92.1` | Replaced by `cheater-init` for the first boot |
 | OpenCorePkg | `1.0.4` | Not used; not an Apple boot loader |
-| PDACPIPlatform | `6d18444` | Platform expert, planned for first boot |
-| IOACPIFamily | `edf23bd` | ACPI family, planned for first boot |
+| PDACPIPlatform | `6d18444` | Fetched, not built; cannot build with Command Line Tools alone; real ACPI platform expert is planned |
+| IOACPIFamily | `edf23bd` | Fetched, not built; ACPI family planned with PDACPIPlatform |
 
 Inactive components are retained in the lock so their provenance is explicit
 and a later phase can enable them without guessing revisions.

@@ -2,10 +2,23 @@
 
 ## Current state
 
-The real XNU kernel boots through VM, scheduler and I/O Kit initialisation in
-QEMU/OVMF. I/O Kit matching then panics because no `IOPlatformExpert` subclass
-is present; the kernel's own `IOPanicPlatform` matches instead. No
-Cheater-specific driver or platform kext is loaded yet.
+The real XNU kernel boots in QEMU/OVMF through I/O Kit, `bsd_init`, root mount
+and into the Cheater shell (`build/logs/qemu-boot26.out`). No kexts are loaded:
+the image is a standalone `MH_EXECUTE` kernel with built-in bring-up support:
+
+- `CheaterPlatformExpert` (patch 0007) is a minimal `IODTPlatformExpert`
+  subclass. It satisfies I/O Kit's platform matching, publishes the loader's
+  top-level device-tree nubs, and calls `ml_set_max_cpus(1)`; it is UP-only and
+  does not implement ACPI, timers or PCI.
+- The memory-disk device `md0` exposes the ramdisk loaded by the UEFI boot
+  loader. Patch 0017 registers it with the permanent physmap; patch 0014
+  guards missing `IOMedia`/`IOBlockStorageDriver` kext meta classes in
+  `IOService`.
+- The serial 16550 console works for kernel output and userspace
+  stdin/stdout (`/dev/console`). The root filesystem is the read-only mockfs
+  CheaterFS archive (patch 0018), with devfs mounted over `/dev`.
+- There is no AHCI/virtio block driver, HFS+ driver, framebuffer driver,
+  keyboard/mouse driver beyond serial input, or network driver in use.
 
 ## Platform sources
 
@@ -15,8 +28,10 @@ Cheater-specific driver or platform kext is loaded yet.
 | `IOACPIFamily` | PureDarwin | ACPI family used by the platform expert |
 
 Both are pinned in `sources.lock` and fetched under `upstream/`. They are not
-yet built into the kernel image or loaded as kexts. Connecting the platform
-expert is the current boot blocker.
+yet built into the kernel image or loaded as kexts because they cannot be built
+with the Command Line Tools alone. The built-in `CheaterPlatformExpert` is the
+current bring-up substitute; a real ACPI platform expert is the next major
+driver milestone.
 
 ## Driver model
 
@@ -58,10 +73,13 @@ The QEMU target makes driver work reproducible. Planned devices:
 
 ## Milestones
 
-1. Boot XNU with serial output only.
-2. Add the ACPI platform expert and reach a root mount.
-3. Add an interrupt/timer path sufficient for a scheduler tick.
-4. Add a block device for the root image.
-5. Add serial console input and the first interactive shell.
-6. Add framebuffer and input for Velocity.
-7. Add networking and storage beyond the boot device.
+1. [x] Boot XNU with serial output only.
+2. [~] Bring-up platform expert reaches root mount (built-in
+   `CheaterPlatformExpert`; real ACPI kexts pending).
+3. [~] Interrupt/timer path sufficient for a scheduler tick (XNU's built-in
+   bring-up path; UP-only, no ACPI AP startup).
+4. [~] Memory-disk device for the ramdisk root (`md0` over mockfs CheaterFS;
+   no disk/HFS+ driver yet).
+5. [x] Serial console input and the first interactive shell.
+6. [ ] Framebuffer and input for Velocity.
+7. [ ] Networking and storage beyond the boot device.

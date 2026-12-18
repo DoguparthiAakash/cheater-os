@@ -140,3 +140,70 @@ in a few release-only code paths.
 **Consequence:** Every patch is in `kernel/patches/` and listed in
 `docs/KERNEL.md` and `docs/BUILD.md`. They must be re-audited when XNU is
 updated.
+
+## D-013 — CheaterFS archive as the mockfs bring-up root
+
+**Decision:** The ESP `ramdisk.img` is a read-only CheaterFS archive
+(`CHFS0001`, 512-byte header, fixed 256-byte entries, 512-byte aligned file
+extents) packed by `scripts/mkcheaterfs.py` from the staged root. XNU's
+extended mockfs (patch 0018) parses it at mountroot into an in-memory tree
+with real POSIX modes, named directories, `readdir` and archive-extent
+`blockmap`/`pagein`.
+
+**Why:** XNU 8020's tree has mockfs but no HFS+ kext in the standalone kernel,
+and no kexts can be built/loaded yet. A single-file mockfs could only expose
+one executable as `/sbin/launchd`; that reached PID 1 (boot 21) but could not
+supply `/bin/csh-cheater`, `/etc` or directories. A simple, versioned archive
+lets the real kernel mount a multi-file read-only root now, while keeping the
+HFS+ image and a future real storage stack as separate milestones.
+
+**Consequence:** The root is read-only and in memory. Symlinks are not
+supported in the archive; the packer dereferences them (so `/sbin/launchd` is
+a copy of `cheater-init`). The top-level `/dev` is skipped by the packer and
+provided by devfs. The format is private to this bring-up and can be replaced
+when HFS+ support lands. Earlier mockfs patches 0013 and 0016 were absorbed
+into patch 0018 and their numbers are not reused.
+
+## D-014 — UP-only QEMU default during bring-up
+
+**Decision:** `scripts/run-qemu.sh` defaults to `-smp 1` and `-cpu Haswell`.
+
+**Why:** `CheaterPlatformExpert` is a bring-up `IODTPlatformExpert` subclass
+that does not implement ACPI/MADT secondary-CPU startup; it calls
+`ml_set_max_cpus(1)`. With `-smp > 1`, `ml_wait_max_cpus()` would wait forever.
+Haswell avoids XNU's Skylake CPUID 0x15 TSC divisor path that QEMU/TCG reports
+as zero; patch 0004 supplies a checked bus-ratio fallback on the Haswell path.
+
+**Consequence:** QEMU boots are single-CPU until a real ACPI platform expert
+starts APs. `QEMU_SMP` and `QEMU_CPU` remain overridable for experiments.
+
+## D-015 — Documented bring-up fallbacks for absent kexts
+
+**Decision:** Use small, explicitly documented patches while the kernel has no
+loadable kexts: early DRBG fallback (0008), optional pthread kext (0009),
+commpage publish ordering (0010), TCP Fast Open crypto guard (0011), storage
+meta-class guards (0014), built-in SHA-256 fallback (0015), physmap ramdisk
+registration (0017), and the built-in platform expert (0007).
+
+**Why:** A standalone monolithic `MH_EXECUTE` kernel links no kexts, so
+corecrypto, pthread and storage classes are absent. XNU otherwise panics or
+dereferences NULL tables before userspace. Each fallback was added only after a
+real boot failure with a captured panic or fault.
+
+**Consequence:** These patches are bring-up measures, not the final design.
+They must be retired as corecrypto, pthread, storage and ACPI kexts become
+buildable and loadable, and each is documented in `docs/KERNEL.md` and
+`docs/KNOWN_ISSUES.md`.
+
+## D-016 — Convert XNU's raw fork return convention in libcheater
+
+**Decision:** `libcheater`'s `cheater_fork()` issues the raw `fork` syscall
+with `rdx` as an in/out register and returns `0` when `rdx != 0` (child), the
+child PID in the parent, or a negative errno on carry.
+
+**Why:** XNU's raw `fork` syscall returns the child PID in `rax` to both
+processes and sets `rdx=1` in the child (`thread_set_child()`); POSIX libc
+wrappers hide this. Boot 22–24 showed that a wrapper returning raw `rax` made
+the child take the parent path, producing restart loops and `proc: table is
+full`. Boot 25/26 confirmed the conversion works for `cheater-init` and the
+shell.

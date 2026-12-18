@@ -112,11 +112,13 @@ The build also produces `kernel.unstripped` and a dSYM under
 
 ## Not yet done
 
-- Platform kexts (ACPI, interrupt controller, timers) are not integrated.
-- The kernel has not yet been booted in QEMU.
+- Platform kexts (ACPI, interrupt controller, timers) are not integrated; the
+  built-in `CheaterPlatformExpert` is a UP-only bring-up driver.
+- No kexts are loaded (corecrypto, pthread, storage, HFS+ are future work).
 - LTO is disabled for the first build.
-- No custom Cheater kernel APIs have been added; the first goal is an
-  unmodified XNU boot.
+- No custom Cheater kernel APIs have been added beyond the bring-up and
+  mockfs/CheaterFS patches; the goal remains a real XNU boot.
+- SMP/AP startup is not implemented.
 
 ## Keeping the tree honest
 
@@ -294,3 +296,124 @@ The patch leaves the TFO cookie context zeroed and returns an all-zero cookie
 while `g_crypto_funcs` is NULL, and rejects the `fastopenkey` sysctl with
 `ENODEV`. A real AES implementation should replace this once corecrypto is
 built into the kernel or loaded as a kext.
+
+### 0012 — enable mockfs root
+
+`mockfs` exists in the XNU source tree but is not part of any x86_64
+configuration by default. The patch adds `mockfs` to `FILESYS_BASE` in
+`config/MASTER.x86_64`, which puts it into `FILESYS_RELEASE`. Without this the
+root device (`md0`) has no filesystem to mount and `vfs_mountroot()` panics.
+
+### 0013 — folded into 0018
+
+An earlier patch made mockfs compile in the standalone kernel's
+`kalloc_type` configuration. The CheaterFS-aware mockfs rewrite in patch 0018
+now uses `kalloc_type(struct mockfs_fsnode, ...)` directly, so 0013 is no
+longer a separate patch. The number is intentionally not reused.
+
+### 0014 — guard missing storage kext classes
+
+During `bsd_init`, `IOService::publishHiddenMedia()` and
+`IOService::setRootMedia()` asserted that the `IOMedia` and
+`IOBlockStorageDriver` meta classes existed. Both are kext classes that are not
+linked into the monolithically linked bring-up kernel, so the assertions fired
+before userspace started. The patch returns early (or sets the root to NULL)
+when the meta class is absent. It is a bring-up guard: once the storage stack
+is built as kexts or linked in, the real paths apply again.
+
+### 0015 — SHA-256 built-in fallback
+
+`SHA256_Init`, `SHA256_Update` and `SHA256_Final` in
+`libkern/crypto/corecrypto_sha2.c` unconditionally used the function table
+registered by the corecrypto kext (`g_crypto_funcs`). The standalone kernel
+links the built-in `ccsha256_di()` implementation for early random support but
+the wrappers still dereferenced the NULL table. The patch uses
+`g_crypto_funcs` when present and otherwise calls the built-in
+`ccsha256_di()`/`ccdigest_*` functions directly. This is what allows the early
+DRBG path (0008) to hash during boot.
+
+### 0016 — folded into 0018
+
+An earlier patch disabled mockfs's direct pager mapping path, which faulted
+when the page was not backed by a contiguous kernel mapping. Patch 0018
+rewrites `mockfs_blockmap`/`mockfs_pagein` over archive extents and fixes the
+past-EOF `run` calculation, so 0016 is no longer a separate patch. The number
+is intentionally not reused.
+
+### 0017 — register the ramdisk through the physmap
+
+`IOFindBSDRoot()` registered the `RAMDisk` memory range with:
+
+```
+mdevadd(-1, ml_static_ptovirt(ramdParms[0]) >> 12, ..., 0)
+```
+
+A ramdisk loaded by the UEFI loader can reside above the low memory that
+`ml_static_ptovirt()` covers. With the QEMU default 2 GB RAM, the ramdisk was
+placed near the top of RAM, so `mdevadd` registered a bad kernel address and
+reading the root device failed. The patch computes
+`ramdisk_kva = ramdParms[0] + physmap_base`, verifies it is below
+`physmap_max`, and registers that address with `mdevadd`. The kernel
+physmap covers all RAM, so the memory-disk strategy reads the ramdisk
+correctly. Paired with loader patch 0001, which reserves the ramdisk pages in
+the EFI memory map, this is what lets XNU mount `md0` as the root.
+
+### 0018 — CheaterFS-aware mockfs root
+
+This patch replaces the upstream toy mockfs implementation with the read-only
+in-memory tree used for the Cheater root filesystem. It is the largest patch
+and absorbs the earlier mockfs compatibility changes (0013 and 0016).
+
+Files rewritten under `bsd/miscfs/mockfs/`:
+
+- `mockfs_fsnode.h` / `mockfs_fsnode.c`
+  - `struct mockfs_fsnode` gains `name`, sibling/child links (`next`,
+    `children`, `parent`), POSIX `mode`, archive `offset`, `size` and
+    `fileid`, and a `MOCKFS_DIR` type alongside `MOCKFS_FILE`,
+    `MOCKFS_ROOT`, `MOCKFS_DEV`.
+  - Named lookup (`mockfs_fsnode_child_by_name`), duplicate-name checks in
+    adopt, recursive destroy, orphan unlink, and vnode creation for files and
+    directories.
+- `mockfs_vfsops.c`
+  - At `mountroot`, creates the root and built-in `/dev` nodes (the future
+    devfs mountpoint), then reads the CheaterFS archive header and entry table
+    from the `rvp` block device with `VNOP_READ` and `uio_create(...,
+    UIO_SYSSPACE, UIO_READ)`.
+  - Validates `CHFS0001`, version 1, entry bounds and 512-byte-aligned file
+    extents; builds the directory hierarchy and file nodes with fileids and
+    modes; tears the tree down safely on mount failure.
+- `mockfs_vnops.c`
+  - `mockfs_lookup` resolves `.`, `..` and named children (read-only; write
+    lookups return `EROFS`);
+  - `mockfs_getattr` reports real `S_IFDIR|0755` / `S_IFREG|0755` modes (or
+    the archive mode), uid/gid 0, fileid and sizes;
+  - `mockfs_readdir` emits 4-byte-aligned `struct dirent` records for `.`,
+    `..` and children (converted by XNU's `vnode_readdir64()` for user
+    `getdirentries64`), using the uio byte offset as the resume cookie;
+  - `mockfs_blockmap` maps `(fsnode->offset + foffset) / blksize` into the
+    backing device and returns `fsnode->size - foffset` as `run`, never past
+    EOF;
+  - `mockfs_read` calls `cluster_read` with the real file size;
+    `mockfs_pagein` calls `cluster_pagein`; `nop_open`, `nop_close` and
+    `nop_access` handle the standard vnode operations.
+
+The archive format is defined in `mockfs_vfsops.c` and produced by
+`scripts/mkcheaterfs.py`:
+
+```
+offset 0     512-byte header
+  magic[8] = "CHFS0001", u32 version=1, u32 entry_count,
+  u64 total_size, rest reserved
+offset 512   256-byte entries (entry_count of them)
+  char path[192]          absolute path, NUL terminated
+  u64 offset              file data offset in archive (512-byte aligned)
+  u64 size                file data size
+  u32 mode                POSIX mode including S_IFMT
+  u32 type                1 = regular file, 2 = directory
+  rest reserved
+data         file contents, each extent 512-byte aligned
+```
+
+The packer dereferences symlinks (so `/sbin/launchd` becomes a regular-file
+copy of `cheater-init`) and skips the top-level `/dev` directory because devfs
+mounts over the built-in mockfs `/dev` node during `bsd_init`.

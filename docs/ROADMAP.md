@@ -3,33 +3,37 @@
 The roadmap is ordered by dependency, not by enthusiasm. A phase ends only
 when its evidence is recorded in `docs/TEST_RESULTS.md`.
 
-## Phase 0 — Bootstrap (current)
+## Phase 0 — Bootstrap (complete)
 
 - [x] Repository layout and branding
 - [x] Host doctor
 - [x] Pinned source lock and fetch tool
 - [x] Build real XNU 8020 kernel
 - [x] Build static Mach-O userspace and smoke-test the shell on the host
-- [ ] Build the UEFI loader
-- [ ] Assemble the ESP image
-- [ ] Boot XNU in QEMU and capture serial output
+- [x] Build the UEFI loader
+- [x] Assemble the ESP image
+- [x] Boot XNU in QEMU and capture serial output
 
-## Phase 1 — First boot
+## Phase 1 — First boot (complete)
 
-- [ ] Loader reaches XNU entry
-- [ ] XNU prints early boot output
-- [ ] Platform expert initializes
-- [ ] Root image mounts
-- [ ] `cheater-init` runs as PID 1
-- [ ] `csh-cheater` prompt appears on serial
+- [x] Loader reaches XNU entry
+- [x] XNU prints early boot output
+- [x] Platform expert initializes (built-in bring-up `CheaterPlatformExpert`)
+- [x] Root image mounts (multi-file CheaterFS archive via extended mockfs)
+- [x] `cheater-init` runs as PID 1
+- [x] `csh-cheater` prompt appears on serial
+- [x] Shell commands run under Cheater (`uname`, `ls`, `cat`, `cheaterfetch`,
+  `echo`, `pwd`, `help`, `exit`)
 
-## Phase 2 — Usable single-user system
+## Phase 2 — Usable single-user system (current)
 
 - [ ] Minimal libc (`malloc`, `printf`, errno, environment)
 - [ ] Core utilities: `ls`, `cat`, `cp`, `mv`, `sh`
-- [ ] devfs and procfs mount policy
-- [ ] Persistent writable data volume
+- [~] devfs mounted over `/dev`; procfs mount policy not implemented
+- [ ] Persistent writable data volume (current root is read-only mockfs)
 - [ ] Basic user management
+- [ ] Real ACPI platform expert and loadable kexts (corecrypto, pthread,
+  storage, HFS+) to retire the bring-up patches
 
 ## Phase 3 — Graphics
 

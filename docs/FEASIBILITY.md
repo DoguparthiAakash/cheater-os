@@ -70,12 +70,21 @@ kernel binary. XNU's `pstart` expects:
 PureDarwin's `xnu-loader` already implements the UEFI handoff for XNU on
 x86_64, including Mach-O parsing, segment loading, `boot_args`, and the
 32-bit trampoline. This project pins that loader rather than inventing a new
-boot ABI. The remaining work is building the loader (GNU-EFI, lld/objcopy) and
-providing the platform kexts/ramdisk that XNU needs to reach userspace.
+boot ABI. The GNU-EFI loader and ESP image have been built, and real boots
+under QEMU/OVMF have reached userspace.
 
-The first boot milestone is intentionally modest: get serial output from the
-real kernel in QEMU. A green shell requires the platform kexts and a working
-root mount; those are separate, recorded milestones.
+Getting there required a documented chain of bring-up patches: a built-in
+`CheaterPlatformExpert` (0007), early PRNG fallback (0008), optional pthread
+kext (0009), commpage publication ordering (0010), TCP Fast Open crypto guard
+(0011), enabling mockfs (0012), storage meta-class guards (0014), built-in
+SHA-256 fallback (0015), physmap registration of the ramdisk (0017), and a
+CheaterFS-aware mockfs root (0018), plus loader ramdisk support and memory-map
+reservation in loader patch 0001. Boot 26 (`build/logs/qemu-boot26.out`) proves
+the result: XNU mounts `md0` as the root, loads `/sbin/launchd`
+(`cheater-init`), forks `/bin/csh-cheater`, and runs commands from a multi-file
+CheaterFS archive. The remaining boot limitations (no kexts, UP-only platform
+expert, read-only mockfs root, no HFS+) are recorded in
+`docs/KNOWN_ISSUES.md`.
 
 ## Userspace feasibility
 
@@ -88,9 +97,16 @@ mechanism:
 - `csh-cheater` (the Cheater Shell),
 - `cheaterfetch`.
 
-They are compiled by `make userspace` and smoke-tested on the host. Running
-them under the Cheater kernel additionally requires the kernel to reach
-userspace, which is tracked separately.
+They are compiled by `make userspace`, smoke-tested on the host, and have now
+been run under the Cheater kernel: boot 26 shows `cheater-init` as PID 1
+forking `csh-cheater`, with `uname`, `ls`, `cat /etc/cheater-release`,
+`cheaterfetch`, `echo`, `pwd` and `help` producing correct output from the
+CheaterFS archive.
+
+One ABI detail learned during bring-up: XNU's raw `fork` syscall returns the
+child PID in `rax` to both processes and signals the child via `rdx=1` (as
+`thread_set_child()` sets it), not the POSIX `0` result. `libcheater`'s
+`cheater_fork()` wrapper converts this using the carry flag and `rdx`.
 
 ## Graphics and desktop feasibility
 
@@ -111,8 +127,11 @@ for the first releases. The project documents its actual security posture in
 
 ## Bottom line
 
-- A real XNU 8020 kernel is built.
-- Real static Mach-O userspace is built and tested on the host.
-- QEMU and OVMF are available.
-- The UEFI loader and platform integration are the active blockers for an
-  actual kernel boot. No boot success is claimed until a serial log exists.
+- A real XNU 8020 kernel is built and boots in QEMU/OVMF.
+- Real static Mach-O userspace is built, host-tested, and runs under Cheater.
+- The kernel mounts a read-only CheaterFS archive through mockfs, starts
+  `cheater-init` as PID 1, and runs the `csh-cheater` shell with real file
+  access (`build/logs/qemu-boot26.out`).
+- A real ACPI platform expert, loadable kexts (corecrypto, pthread, storage,
+  HFS+), SMP and graphics remain future work and are honestly listed as such.
+- Host tests pass (`make test`), including a CheaterFS archive-format test.

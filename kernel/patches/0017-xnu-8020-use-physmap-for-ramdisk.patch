@@ -1,0 +1,32 @@
+diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
+index 9930636..83035e3 100644
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -58,6 +58,8 @@ extern "C" {
+ #define ROOTDEVICETIMEOUT       60
+ #endif
+ 
++extern uint64_t physmap_base;
++extern uint64_t physmap_max;
+ extern dev_t mdevadd(int devid, uint64_t base, unsigned int size, int phys);
+ extern dev_t mdevlookup(int devid);
+ extern void mdevremoveall(void);
+@@ -747,7 +749,17 @@ IOFindBSDRoot( char * rootName, unsigned int rootNameSize,
+ 					panic("ramdisk params");
+ 				}
+ #endif /* __LP64__ */
+-				(void)mdevadd(-1, ml_static_ptovirt(ramdParms[0]) >> 12, (unsigned int) (ramdParms[1] >> 12), 0);        /* Initialize it and pass back the device number */
++				/*
++				 * Cheater OS: a ramdisk loaded by the UEFI booter can live
++				 * above the low memory covered by ml_static_ptovirt().  Use
++				 * the permanent kernel physical map instead, which covers
++				 * all RAM and is how mdev's non-physical path reads it.
++				 */
++				vm_offset_t ramdisk_kva = (vm_offset_t)(ramdParms[0] + physmap_base);
++				if (ramdisk_kva >= physmap_max) {
++					panic("RAMDisk physical address 0x%lx is outside the kernel physmap", (uint64_t)ramdParms[0]);
++				}
++				(void)mdevadd(-1, ramdisk_kva >> 12, (unsigned int) (ramdParms[1] >> 12), 0);        /* Initialize it and pass back the device number */
+ 			}
+ 			regEntry->release();                                                            /* Toss the entry */
+ 		}

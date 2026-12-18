@@ -39,7 +39,13 @@ development VM. A future hardware target would need:
 - a policy for kernel and kext signatures;
 - recovery and rollback handling.
 
-None of that is implemented.
+None of that is implemented. At present the boot chain runs an unsigned
+standalone kernel and a read-only CheaterFS ramdisk archive built by the
+repository, then starts an unauthenticated root shell on the serial console.
+The mockfs CheaterFS parser (patch 0018) is a bring-up filesystem that trusts
+the ramdisk supplied by the boot loader; it validates magic, version, bounds,
+entry count and extent alignment, but there is no signature or integrity chain
+for the ramdisk.
 
 ## Kernel attack surface
 
@@ -51,13 +57,18 @@ minimal. The initial mitigations are inherited from XNU 8020 and the build:
 - KASLR is supported by the loader;
 - the development image does not enable KASAN because it changes performance
   and memory layout;
-- no third-party kext is loaded in the first image.
+- no third-party kext is loaded in the first image;
+- several boot-time fallbacks (early DRBG, optional pthread, TCP Fast Open
+  guard, built-in SHA-256, physmap ramdisk registration) exist only because no
+  kexts are loaded; they are documented in `docs/KERNEL.md` and are not claimed
+  to be final security designs.
 
 ## Userspace security
 
 The first userspace has no dynamic linker, no environment sanitization layer
-and no privilege separation beyond UID/GID. It is a shell on a serial console,
-not a multi-user system. Do not expose it to untrusted networks.
+and no privilege separation beyond UID/GID. It is a root shell on a serial
+console, not a multi-user system. There is no login, authentication or access
+control. Do not expose it to untrusted networks or pass-through host devices.
 
 ## Reporting
 

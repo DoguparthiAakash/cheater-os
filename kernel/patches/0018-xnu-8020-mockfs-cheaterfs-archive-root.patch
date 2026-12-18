@@ -1,0 +1,1525 @@
+--- a/bsd/miscfs/mockfs/mockfs_fsnode.h
++++ b/bsd/miscfs/mockfs/mockfs_fsnode.h
+@@ -34,38 +34,32 @@
+ #include <sys/kernel_types.h>
+ 
+ /*
+- * Types for the filesystem nodes; for the moment, these will effectively serve as unique
+- * identifiers. This can be generalized later, but at least for the moment, the read-only
+- * nature of the filesystem and the terse semantics (you have VDIR and VREG, and VREG
+- * always represents the entire backing device) makes this sufficient for now.
+- *
+- * TODO: Should this include MOCKFS_SBIN?  Right now we tell lookup that when looking in
+- *   MOCKFS_ROOT, "sbin" resolves back onto MOCKFS_ROOT; this is a handy hack for aliasing,
+- *   but may not mesh well with VFS.
++ * Cheater OS: mockfs originally knew only three fixed nodes (root, /dev and
++ * one executable backed by the whole root device).  The node tree is now a
++ * general read-only tree populated from a CheaterFS archive so that the
++ * ramdisk can provide /sbin/launchd, /bin/csh-cheater, /etc/* and friends.
+  */
+ enum mockfs_fsnode_type {
+ 	MOCKFS_ROOT,
+ 	MOCKFS_DEV,
++	MOCKFS_DIR,
+ 	MOCKFS_FILE
+ };
+ 
+-/*
+- * For the moment, pretend everything is a directory with support for two entries; the
+- *   executable binary is a one-to-one mapping with the backing devnode, so this may
+- *   actually be all we're interested in.
+- *
+- * Stash the filesize in here too (this is easier then looking at the devnode for every
+- *   VREG access).
+- */
++#define MOCKFS_NAME_MAX 63
++
+ struct mockfs_fsnode {
+-	uint64_t               size;    /* Bytes of data; 0 unless type is MOCKFS_FILE */
+-	uint8_t                type;    /* Serves as a unique identifier for now */
++	uint64_t               size;    /* Bytes of file data (MOCKFS_FILE only) */
++	uint64_t               offset;  /* Byte offset of file data in the archive */
++	uint64_t               fileid;  /* Stable inode number for stat/readdir */
++	uint32_t               mode;    /* S_IFMT | permission bits */
++	uint8_t                type;    /* enum mockfs_fsnode_type */
+ 	mount_t                mnt;     /* The mount that this node belongs to */
+ 	vnode_t                vp;      /* vnode for this node (if one exists) */
+ 	struct mockfs_fsnode * parent;  /* Parent of this node (NULL for root) */
+-	                                /* TODO: Replace child_a/child_b with something more flexible */
+-	struct mockfs_fsnode * child_a; /* TEMPORARY */
+-	struct mockfs_fsnode * child_b; /* TEMPORARY */
++	struct mockfs_fsnode * children;/* First child in the directory */
++	struct mockfs_fsnode * next;    /* Next sibling */
++	char                   name[MOCKFS_NAME_MAX + 1];
+ };
+ 
+ typedef struct mockfs_fsnode * mockfs_fsnode_t;
+@@ -73,11 +67,14 @@
+ /*
+  * See mockfs_fsnode.c for function details.
+  */
+-int mockfs_fsnode_create(mount_t mp, uint8_t type, mockfs_fsnode_t * fsnpp);
++int mockfs_fsnode_create(mount_t mp, uint8_t type, const char * name,
++    uint32_t mode, uint64_t size, uint64_t offset, uint64_t fileid,
++    mockfs_fsnode_t * fsnpp);
+ int mockfs_fsnode_destroy(mockfs_fsnode_t fsnp);
+ int mockfs_fsnode_adopt(mockfs_fsnode_t parent, mockfs_fsnode_t child);
+ int mockfs_fsnode_orphan(mockfs_fsnode_t fsnp);
+-int mockfs_fsnode_child_by_type(mockfs_fsnode_t parent, uint8_t type, mockfs_fsnode_t * child);
++int mockfs_fsnode_child_by_name(mockfs_fsnode_t parent, const char * name,
++    size_t namelen, mockfs_fsnode_t * child);
+ int mockfs_fsnode_vnode(mockfs_fsnode_t fsnp, vnode_t * vpp);
+ int mockfs_fsnode_drop_vnode(mockfs_fsnode_t fsnp);
+ 
+--- a/bsd/miscfs/mockfs/mockfs_fsnode.c
++++ b/bsd/miscfs/mockfs/mockfs_fsnode.c
+@@ -32,6 +32,7 @@
+ #include <miscfs/specfs/specdev.h>
+ #include <sys/disk.h>
+ #include <sys/mount_internal.h>
++#include <sys/stat.h>
+ #include <sys/ubc_internal.h>
+ #include <sys/vnode_internal.h>
+ #include <vm/vm_protos.h>
+@@ -39,292 +40,206 @@
+ #include <libkern/libkern.h>
+ 
+ /*
+- * For the moment, most operations that change the fsnode will be called only in the context of
+- *   mockfs_mountroot, so they should not need to use a mutex.  The exceptions are mockfs_fsnode_vnode,
+- *   and mockfs_fsnode_drop_vnode, which will use a tree-wide mutex (that lives in the mockfs_mount_t
+- *   for the mount).
+- *
+- * mockfs_fsnode_child_by_type doesn't require locking right now (we're only looking at the structure of
+- *   the node tree, which should not change during VNOP operations.
++ * The node tree is immutable after mountroot has finished parsing the
++ * CheaterFS archive.  As before, only vnode creation/destruction needs the
++ * mount-wide mutex.
+  */
+ 
+-/* mockfs_fsnode_create:
+- *   Given a mount (mp) and mockfs node type (type), creates a new fsnode for that mountpoint (*fsnpp).
+- *   For the moment (while type == fileid) we should have at most one node of any given type.
+- *
+- * Returns 0 on success, or an error.
+- */
+ int
+-mockfs_fsnode_create(mount_t mp, uint8_t type, mockfs_fsnode_t * fsnpp)
++mockfs_fsnode_create(mount_t mp, uint8_t type, const char * name,
++    uint32_t mode, uint64_t size, uint64_t offset, uint64_t fileid,
++    mockfs_fsnode_t * fsnpp)
+ {
+-	int rvalue;
+-	uint64_t new_size;
++	int rvalue = 0;
++	struct mockfs_fsnode * fsnp;
+ 
+-	rvalue = 0;
+-	new_size = 0;
+-
+ 	if (!fsnpp || !mp) {
+-		rvalue = EINVAL;
+-		goto done;
++		return EINVAL;
+ 	}
+ 
+ 	switch (type) {
+ 	case MOCKFS_ROOT:
+-		break;
+ 	case MOCKFS_DEV:
+-		break;
++	case MOCKFS_DIR:
+ 	case MOCKFS_FILE:
+-		/*
+-		 * For a regular file, size is meaningful, but it will always be equal to the
+-		 * size of the backing device.
+-		 */
+-		new_size = mp->mnt_devvp->v_specinfo->si_devsize;
+ 		break;
+ 	default:
+-		rvalue = EINVAL;
+-		goto done;
++		return EINVAL;
+ 	}
+ 
+-	*fsnpp = kalloc_type(mockfs_fsnode_t, Z_WAITOK | Z_ZERO | Z_NOFAIL);
+-	(*fsnpp)->size = new_size;
+-	(*fsnpp)->type = type;
+-	(*fsnpp)->mnt = mp;
+-
+-done:
++	fsnp = kalloc_type(struct mockfs_fsnode, Z_WAITOK | Z_ZERO | Z_NOFAIL);
++	fsnp->size = size;
++	fsnp->offset = offset;
++	fsnp->fileid = fileid;
++	fsnp->mode = mode;
++	fsnp->type = type;
++	fsnp->mnt = mp;
++	if (name) {
++		strlcpy(fsnp->name, name, sizeof(fsnp->name));
++	}
++	*fsnpp = fsnp;
+ 	return rvalue;
+ }
+ 
+-/*
+- * mockfs_fsnode_destroy:
+- *   Given a node (fsnp), tears down and deallocates that node and the entire subtree that it is the
+- *   root of (deallocates you, and your children, and your children's children! ...for three months).
+- *
+- * Returns 0 on success, or an error.
+- */
+ int
+ mockfs_fsnode_destroy(mockfs_fsnode_t fsnp)
+ {
+-	int rvalue;
++	int rvalue = 0;
++	mockfs_mount_t mockfs_mnt;
+ 
+-	rvalue = 0;
++	if (!fsnp) {
++		return EINVAL;
++	}
+ 
+ 	/*
+-	 * We will not destroy a root node that is actively pointed to by the mount structure; the
+-	 *   mount must drop the reference to the mockfs tree before we can deallocate it.
++	 * We will not destroy a root node that is actively pointed to by the
++	 * mount structure.
+ 	 */
+-	if (!fsnp || (((mockfs_mount_t)fsnp->mnt->mnt_data)->mockfs_root == fsnp)) {
+-		rvalue = EINVAL;
+-		goto done;
++	mockfs_mnt = (mockfs_mount_t) fsnp->mnt->mnt_data;
++	if (mockfs_mnt && mockfs_mnt->mockfs_root == fsnp) {
++		return EINVAL;
+ 	}
+ 
+-	/*
+-	 * For now, panic in this case; I don't expect anyone to ask us to destroy a node with a live
+-	 *   vfs reference, but this will tell me if that assumption is untrue.
+-	 */
+ 	if (fsnp->vp) {
+-		panic("mockfs_fsnode_destroy called on node with live vnode; fsnp = %p (in case gdb is screwing with you)", fsnp);
++		panic("mockfs_fsnode_destroy called on node with live vnode; fsnp = %p", fsnp);
+ 	}
+ 
+-	/*
+-	 * If this node has children, we need to destroy them.
+-	 *
+-	 * At least for now, we aren't guaranteeing destroy will be clean; we may get partway through
+-	 *   and encounter an error, in which case we will panic (we may still have a sane tree, but
+-	 *   we've failed to destroy the subtree, which means someone called destroy when they should
+-	 *   not have done so).
+-	 */
+-	if (fsnp->child_a) {
+-		if ((rvalue = mockfs_fsnode_destroy(fsnp->child_a))) {
+-			panic("mockfs_fsnode_destroy failed on child_a; fsnp = %p (in case gdb is screwing with you), rvalue = %d", fsnp, rvalue);
++	while (fsnp->children) {
++		mockfs_fsnode_t child = fsnp->children;
++		fsnp->children = child->next;
++		child->next = NULL;
++		child->parent = NULL;
++		if ((rvalue = mockfs_fsnode_destroy(child))) {
++			panic("mockfs_fsnode_destroy failed on child; fsnp = %p, rvalue = %d", fsnp, rvalue);
+ 		}
+ 	}
+ 
+-	if (fsnp->child_b) {
+-		if ((rvalue = mockfs_fsnode_destroy(fsnp->child_b))) {
+-			panic("mockfs_fsnode_destroy failed on child_b; fsnp = %p (in case gdb is screwing with you), rvalue = %d", fsnp, rvalue);
+-		}
+-	}
+-
+-	/*
+-	 * We need to orphan this node before we destroy it.
+-	 */
+ 	if (fsnp->parent) {
+ 		if ((rvalue = mockfs_fsnode_orphan(fsnp))) {
+-			panic("mockfs_fsnode_orphan failed during destroy; fsnp = %p (in case gdb is screwing with you), rvalue = %d", fsnp, rvalue);
++			panic("mockfs_fsnode_orphan failed during destroy; fsnp = %p, rvalue = %d", fsnp, rvalue);
+ 		}
+ 	}
+ 
+-	kfree_type(mockfs_fsnode_t, fsnp);
+-done:
++	kfree_type(struct mockfs_fsnode, fsnp);
+ 	return rvalue;
+ }
+ 
+-/*
+- * mockfs_fsnode_adopt:
+- *   Given two nodes (parent, child), makes one node the child of the other node.
+- *
+- * Returns 0 on success, or an error.
+- */
+ int
+ mockfs_fsnode_adopt(mockfs_fsnode_t parent, mockfs_fsnode_t child)
+ {
+-	int rvalue;
++	mockfs_fsnode_t tail;
++	mockfs_fsnode_t existing;
+ 
+-	rvalue = 0;
+-
+-	/*
+-	 * The child must be an orphan, and the parent cannot be the child.
+-	 */
+-	if ((!parent || !child || child->parent) && (parent != child)) {
+-		rvalue = EINVAL;
+-		goto done;
++	if (!parent || !child || child->parent || parent == child) {
++		return EINVAL;
+ 	}
+ 
+-	/*
+-	 * Nodes are actually tied to a specific mount, so assert that both nodes belong to the same mount.
+-	 */
+ 	if (parent->mnt != child->mnt) {
+-		rvalue = EINVAL;
+-		goto done;
++		return EINVAL;
+ 	}
+ 
+-	/*
+-	 * TODO: Get rid of this check if I ever get around to making the tree non-binary.
+-	 * TODO: Enforce that the parent cannot have two children of the same type (for the moment, this is
+-	 *   implicit in the structure of the tree constructed by mockfs_mountroot, so we don't need to
+-	 *   worry about it).
+-	 *
+-	 * Can the parent support another child (food, shelter, unused pointers)?
+-	 */
+-	if (!parent->child_a) {
+-		parent->child_a = child;
+-		child->parent = parent;
+-	} else if (!parent->child_b) {
+-		parent->child_b = child;
+-		child->parent = parent;
+-	} else {
+-		rvalue = ENOMEM;
++	/* Reject duplicate names within a directory. */
++	if (child->name[0] != '\0') {
++		for (existing = parent->children; existing; existing = existing->next) {
++			if (strcmp(existing->name, child->name) == 0) {
++				return EEXIST;
++			}
++		}
+ 	}
+ 
+-done:
+-	return rvalue;
++	child->parent = parent;
++	child->next = NULL;
++	if (!parent->children) {
++		parent->children = child;
++	} else {
++		for (tail = parent->children; tail->next; tail = tail->next) {
++			;
++		}
++		tail->next = child;
++	}
++	return 0;
+ }
+ 
+-/*
+- * mockfs_fsnode_orphan:
+- *
+- * Returns 0 on success, or an error.
+- */
+ int
+ mockfs_fsnode_orphan(mockfs_fsnode_t fsnp)
+ {
+-	int rvalue;
+ 	mockfs_fsnode_t parent;
++	mockfs_fsnode_t prev;
++	mockfs_fsnode_t cur;
+ 
+-	rvalue = 0;
+-
+ 	if (!fsnp || !fsnp->parent) {
+-		rvalue = EINVAL;
+-		goto done;
++		return EINVAL;
+ 	}
+ 
+-	/*
+-	 * Disallow orphaning a node with a live vnode for now.
+-	 */
+ 	if (fsnp->vp) {
+-		panic("mockfs_fsnode_orphan called on node with live vnode; fsnp = %p (in case gdb is screwing with you)", fsnp);
++		panic("mockfs_fsnode_orphan called on node with live vnode; fsnp = %p", fsnp);
+ 	}
+ 
+ 	parent = fsnp->parent;
+-
+-	if (parent->child_a == fsnp) {
+-		parent->child_a = NULL;
+-		fsnp->parent = NULL;
+-	} else if (parent->child_b == fsnp) {
+-		parent->child_b = NULL;
+-		fsnp->parent = NULL;
+-	} else {
+-		panic("mockfs_fsnode_orphan insanity, fsnp->parent != parent->child; fsnp = %p (in case gdb is screwing with you)", fsnp);
++	prev = NULL;
++	for (cur = parent->children; cur; prev = cur, cur = cur->next) {
++		if (cur == fsnp) {
++			if (prev) {
++				prev->next = cur->next;
++			} else {
++				parent->children = cur->next;
++			}
++			cur->parent = NULL;
++			cur->next = NULL;
++			return 0;
++		}
+ 	}
+ 
+-done:
+-	return rvalue;
++	panic("mockfs_fsnode_orphan insanity, fsnp->parent != parent->children; fsnp = %p", fsnp);
++	return 0;
+ }
+ 
+-/*
+- * mockfs_fsnode_child_by_type:
+- *   Given a node (parent) and a type (type), returns the first child (*child) found corresponding to the
+- *   requested type.  This method exists to support lookup (which is responsible for mapping names, which
+- *   we have no conception of currently, onto vnodes).
+- *
+- * This should be safe, as we are walking the read-only parts of the filesystem structure (not touching
+- *   the vnode).
+- *
+- * Returns 0 on success, or an error.
+- */
+ int
+-mockfs_fsnode_child_by_type(mockfs_fsnode_t parent, uint8_t type, mockfs_fsnode_t * child)
++mockfs_fsnode_child_by_name(mockfs_fsnode_t parent, const char * name,
++    size_t namelen, mockfs_fsnode_t * child)
+ {
+-	int rvalue;
++	mockfs_fsnode_t cur;
+ 
+-	rvalue = 0;
+-
+-	if (!parent || !child) {
+-		rvalue = EINVAL;
+-		goto done;
++	if (!parent || !child || !name) {
++		return EINVAL;
+ 	}
+ 
+-	if ((parent->child_a) && (parent->child_a->type == type)) {
+-		*child = parent->child_a;
+-	} else if ((parent->child_b) && (parent->child_b->type == type)) {
+-		*child = parent->child_b;
+-	} else {
+-		rvalue = ENOENT;
++	for (cur = parent->children; cur; cur = cur->next) {
++		if (strlen(cur->name) == namelen &&
++		    memcmp(cur->name, name, namelen) == 0) {
++			*child = cur;
++			return 0;
++		}
+ 	}
+ 
+-done:
+-	return rvalue;
++	return ENOENT;
+ }
+ 
+-/*
+- * mockfs_fsnode_vnode:
+- *   Given a mockfs node (fsnp), returns a vnode (*vpp) corresponding to the mockfs node; the vnode will
+- *   have an iocount on it.
+- *
+- * Returns 0 on success, or an error.
+- */
+ int
+ mockfs_fsnode_vnode(mockfs_fsnode_t fsnp, vnode_t * vpp)
+ {
+ 	int rvalue;
+-	memory_object_control_t ubc_mem_object;
+ 	mockfs_mount_t mockfs_mnt;
+ 	struct vnode_fsparam vnfs_param;
+ 
+-	if ((!fsnp) || (!vpp)) {
+-		rvalue = EINVAL;
+-		goto done;
++	if (!fsnp || !vpp) {
++		return EINVAL;
+ 	}
+ 
+-	mockfs_mnt = ((mockfs_mount_t) fsnp->mnt->mnt_data);
++	mockfs_mnt = (mockfs_mount_t) fsnp->mnt->mnt_data;
+ 	lck_mtx_lock(&mockfs_mnt->mockfs_mnt_mtx);
+ 
+ 	if (fsnp->vp) {
+-		/*
+-		 * The vnode already exists; this should be easy.
+-		 */
+ 		rvalue = vnode_get(fsnp->vp);
+ 		if (!rvalue) {
+ 			*vpp = fsnp->vp;
+ 		}
+ 	} else {
+-		/*
+-		 * We need to create the vnode; this will be unpleasant.
+-		 */
++		bzero(&vnfs_param, sizeof(vnfs_param));
+ 		vnfs_param.vnfs_mp = fsnp->mnt;
+ 		vnfs_param.vnfs_vtype = (fsnp->type == MOCKFS_FILE) ? VREG : VDIR;
+ 		vnfs_param.vnfs_str = "mockfs";
+-		vnfs_param.vnfs_dvp = (fsnp->type == MOCKFS_ROOT) ? NULL : fsnp->parent->vp;
++		vnfs_param.vnfs_dvp = (fsnp->parent) ? fsnp->parent->vp : NULL;
+ 		vnfs_param.vnfs_fsnode = fsnp;
+ 		vnfs_param.vnfs_vops = mockfs_vnodeop_p;
+ 		vnfs_param.vnfs_markroot = (fsnp->type == MOCKFS_ROOT);
+@@ -335,61 +250,30 @@
+ 		vnfs_param.vnfs_flags = VNFS_CANTCACHE | VNFS_NOCACHE;
+ 		rvalue = vnode_create(VNCREATE_FLAVOR, VCREATESIZE, &vnfs_param, &fsnp->vp);
+ 
+-		if ((!rvalue) && (fsnp->type == MOCKFS_FILE) && (mockfs_mnt->mockfs_memory_backed)) {
+-			/*
+-			 * We're memory backed; point the pager towards the backing store of the device.
+-			 */
+-			ubc_mem_object = ubc_getobject(fsnp->vp, 0);
+-
+-			if (!ubc_mem_object) {
+-				panic("mockfs_fsvnode failed to get ubc_mem_object for a new vnode");
+-			}
+-
+-			rvalue = pager_map_to_phys_contiguous(ubc_mem_object, 0, (mockfs_mnt->mockfs_memdev_base << PAGE_SHIFT), fsnp->size);
+-
+-			if (rvalue) {
+-				panic("mockfs_fsnode_vnode failed to create fictitious pages for a memory-backed device; rvalue = %d", rvalue);
+-			}
+-		}
+-
+ 		if (!rvalue) {
+ 			*vpp = fsnp->vp;
+ 		}
+ 	}
+ 
+ 	lck_mtx_unlock(&mockfs_mnt->mockfs_mnt_mtx);
+-
+-done:
+ 	return rvalue;
+ }
+ 
+-/*
+- * mockfs_fsnode_vnode:
+- *   Given a mockfs node (fsnp) that has a vnode associated with it, causes them to drop their
+- *   references to each other.  This exists to support mockfs_reclaim.  This method will grab the tree
+- *   mutex, as this will mutate the tree.
+- *
+- * Returns 0 on success, or an error.
+- */
+ int
+ mockfs_fsnode_drop_vnode(mockfs_fsnode_t fsnp)
+ {
+-	int rvalue;
+ 	mockfs_mount_t mockfs_mnt;
+ 	vnode_t vp;
+ 
+-	rvalue = 0;
+-
+ 	if (!fsnp) {
+-		rvalue = EINVAL;
+-		goto done;
++		return EINVAL;
+ 	}
+ 
+-	mockfs_mnt = ((mockfs_mount_t) fsnp->mnt->mnt_data);
++	mockfs_mnt = (mockfs_mount_t) fsnp->mnt->mnt_data;
+ 	lck_mtx_lock(&mockfs_mnt->mockfs_mnt_mtx);
+ 
+-	if (!(fsnp->vp)) {
+-		panic("mock_fsnode_drop_vnode: target fsnode does not have an associated vnode");
++	if (!fsnp->vp) {
++		panic("mockfs_fsnode_drop_vnode: target fsnode does not have an associated vnode");
+ 	}
+ 
+ 	vp = fsnp->vp;
+@@ -397,6 +281,5 @@
+ 	vnode_clearfsnode(vp);
+ 
+ 	lck_mtx_unlock(&mockfs_mnt->mockfs_mnt_mtx);
+-done:
+-	return rvalue;
++	return 0;
+ }
+--- a/bsd/miscfs/mockfs/mockfs_vfsops.c
++++ b/bsd/miscfs/mockfs/mockfs_vfsops.c
+@@ -37,12 +37,228 @@
+ #include <sys/errno.h>
+ #include <sys/malloc.h>
+ #include <sys/mount_internal.h>
++#include <sys/stat.h>
++#include <sys/uio.h>
++#include <sys/uio_internal.h>
+ #include <sys/vnode_internal.h>
+ 
+ static LCK_GRP_DECLARE(mockfs_mtx_grp, "mockfs-mutex");
+ 
+-int mockfs_mountroot(mount_t mp, vnode_t rvp, __unused vfs_context_t ctx);
++int mockfs_mountroot(mount_t mp, vnode_t rvp, vfs_context_t ctx);
++
++/*
++ * CheaterFS archive format (little-endian, produced by
++ * scripts/mkcheaterfs.py):
++ *
++ *   offset 0      header (512 bytes)
++ *     char     magic[8]      "CHFS0001"
++ *     uint32_t version       1
++ *     uint32_t entry_count
++ *     uint64_t total_size
++ *   offset 512    entry_count entries (256 bytes each)
++ *     char     path[192]     absolute path, NUL terminated
++ *     uint64_t offset        file data offset in archive (file entries)
++ *     uint64_t size          file data size
++ *     uint32_t mode          POSIX mode including S_IFMT
++ *     uint32_t type          1 = regular file, 2 = directory
++ *   data          file contents, each offset 512-byte aligned
++ */
++#define MOCKFS_ARCHIVE_MAGIC       "CHFS0001"
++#define MOCKFS_ARCHIVE_VERSION     1u
++#define MOCKFS_ARCHIVE_HEADER_SIZE 512u
++#define MOCKFS_ARCHIVE_ENTRY_SIZE  256u
++#define MOCKFS_ARCHIVE_TYPE_FILE   1u
++#define MOCKFS_ARCHIVE_TYPE_DIR    2u
++#define MOCKFS_ARCHIVE_MAX_ENTRIES 4096u
++
++struct mockfs_archive_header {
++	char     magic[8];
++	uint32_t version;
++	uint32_t entry_count;
++	uint64_t total_size;
++	uint8_t  reserved[MOCKFS_ARCHIVE_HEADER_SIZE - 24];
++} __attribute__((packed));
++
++struct mockfs_archive_entry {
++	char     path[192];
++	uint64_t offset;
++	uint64_t size;
++	uint32_t mode;
++	uint32_t type;
++	uint8_t  reserved[MOCKFS_ARCHIVE_ENTRY_SIZE - 216];
++} __attribute__((packed));
++
++/*
++ * Read an exact byte range from the root device vnode (a block device) using
++ * the normal specfs read path.
++ */
++static int
++mockfs_dev_read(vnode_t rvp, uint64_t offset, void * buf, size_t len,
++    vfs_context_t ctx)
++{
++	size_t done = 0;
++
++	while (done < len) {
++		uio_t uio = uio_create(1, (off_t)(offset + done), UIO_SYSSPACE, UIO_READ);
++		size_t request = len - done;
++		size_t moved;
++		int error;
++
++		if (!uio) {
++			return ENOMEM;
++		}
++		if ((error = uio_addiov(uio, (user_addr_t)((uintptr_t)buf + done), request)) != 0) {
++			uio_free(uio);
++			return error;
++		}
++		error = VNOP_READ(rvp, uio, IO_SYNC, ctx);
++		moved = request - (size_t)uio_resid(uio);
++		uio_free(uio);
++		if (error) {
++			return error;
++		}
++		if (moved == 0) {
++			return EIO;
++		}
++		done += moved;
++	}
++	return 0;
++}
++
++static int
++mockfs_add_archive_entry(mockfs_fsnode_t root,
++    const struct mockfs_archive_entry * ep, uint64_t total_size,
++    uint64_t * next_fileid)
++{
++	char name[MOCKFS_NAME_MAX + 1];
++	mockfs_fsnode_t cur;
++	mockfs_fsnode_t child;
++	size_t pathlen = 0;
++	size_t pos;
++	size_t start;
++	size_t clen;
++	size_t look;
++	boolean_t last;
++	boolean_t placed = FALSE;
++	uint8_t final_type;
++	uint32_t final_mode;
++	uint64_t final_size = 0;
++	uint64_t final_offset = 0;
++	int error;
++
++	while (pathlen < sizeof(ep->path) && ep->path[pathlen] != '\0') {
++		pathlen++;
++	}
++	if (pathlen == 0 || pathlen >= sizeof(ep->path) || ep->path[0] != '/') {
++		return EINVAL;
++	}
++
++	if (ep->type == MOCKFS_ARCHIVE_TYPE_FILE) {
++		final_type = MOCKFS_FILE;
++		final_mode = (ep->mode & 07777) | S_IFREG;
++		final_size = ep->size;
++		final_offset = ep->offset;
++		if (final_offset > total_size || final_size > total_size - final_offset) {
++			return EINVAL;
++		}
++		if ((final_offset & 511u) != 0) {
++			return EINVAL;
++		}
++	} else if (ep->type == MOCKFS_ARCHIVE_TYPE_DIR) {
++		final_type = MOCKFS_DIR;
++		final_mode = (ep->mode & 07777) | S_IFDIR;
++	} else {
++		return EINVAL;
++	}
++
++	cur = root;
++	pos = 1;
++	while (pos < pathlen) {
++		while (pos < pathlen && ep->path[pos] == '/') {
++			pos++;
++		}
++		if (pos >= pathlen) {
++			break;
++		}
++		start = pos;
++		while (pos < pathlen && ep->path[pos] != '/') {
++			pos++;
++		}
++		clen = pos - start;
++		if (clen == 0 || clen > MOCKFS_NAME_MAX) {
++			return EINVAL;
++		}
++		memcpy(name, ep->path + start, clen);
++		name[clen] = '\0';
++
++		look = pos;
++		while (look < pathlen && ep->path[look] == '/') {
++			look++;
++		}
++		last = (look >= pathlen);
++
++		child = NULL;
++		error = mockfs_fsnode_child_by_name(cur, name, clen, &child);
++		if (last) {
++			if (error == 0) {
++				/*
++				 * A directory may be listed more than once; tolerate
++				 * that and refresh its mode.  Two different files
++				 * with the same path are an archive error.
++				 */
++				if (final_type == MOCKFS_DIR && child->type == MOCKFS_DIR) {
++					child->mode = final_mode;
++					return 0;
++				}
++				return EEXIST;
++			}
++			if (error != ENOENT) {
++				return error;
++			}
++			error = mockfs_fsnode_create(cur->mnt, final_type, name,
++			    final_mode, final_size, final_offset, (*next_fileid)++, &child);
++			if (error) {
++				return error;
++			}
++			error = mockfs_fsnode_adopt(cur, child);
++			if (error) {
++				child->parent = NULL;
++				(void) mockfs_fsnode_destroy(child);
++				return error;
++			}
++			placed = TRUE;
++			break;
++		}
++
++		if (error == 0) {
++			if (child->type != MOCKFS_DIR) {
++				return ENOTDIR;
++			}
++		} else if (error == ENOENT) {
++			error = mockfs_fsnode_create(cur->mnt, MOCKFS_DIR, name,
++			    S_IFDIR | 0755, 0, 0, (*next_fileid)++, &child);
++			if (error) {
++				return error;
++			}
++			error = mockfs_fsnode_adopt(cur, child);
++			if (error) {
++				child->parent = NULL;
++				(void) mockfs_fsnode_destroy(child);
++				return error;
++			}
++		} else {
++			return error;
++		}
++		cur = child;
++	}
+ 
++	if (!placed) {
++		/* An explicit root entry ("/") is harmless for a directory. */
++		return (final_type == MOCKFS_DIR) ? 0 : EINVAL;
++	}
++	return 0;
++}
++
+ /*
+  * Functions that are part of the mockfs_vfsops structure.
+  */
+@@ -53,94 +269,108 @@
+ 
+ /*
+  * mockfs_mountroot:
+- *   Given a mount (mp) and a vnode for the root device (rvp), builds a fake filesystem for rvp.  This consists
+- *   of three nodes; a directory node (to serve as a mountpoint for devfs), a file node meant to serve as an
+- *   executable frontend for rootvp (we will assume that rootvp is an executable, that the kernel can subsequently
+- *   run), and the root node for the mockfs filesystem.  The structure of mockfs is memory-backed; only the
+- *   contents of the file node refer to the backing device.
++ *   Builds the read-only in-memory tree for the root device.  The root device
++ *   is expected to contain a CheaterFS archive; the tree contains the archive
++ *   hierarchy plus the built-in /dev directory used as the devfs mountpoint.
+  *
+  * Returns 0 on success, or an error.
+  */
+ int
+-mockfs_mountroot(mount_t mp, vnode_t rvp, __unused vfs_context_t ctx)
++mockfs_mountroot(mount_t mp, vnode_t rvp, vfs_context_t ctx)
+ {
+ 	int rvalue = 0;
+ 	mockfs_fsnode_t root_fsnode = NULL;
+ 	mockfs_fsnode_t dev_fsnode = NULL;
+-	mockfs_fsnode_t file_fsnode = NULL;
+ 	mockfs_mount_t mockfs_mount_data = NULL;
+-	dk_memdev_info_t memdev_info;
++	struct mockfs_archive_header hdr;
++	struct mockfs_archive_entry * entries = NULL;
++	uint64_t total_size;
++	uint64_t next_fileid = 3;
++	uint32_t entry_count;
++	uint32_t i;
++	size_t table_size;
+ 
+-	/*
+-	 * TODO: Validate that the device at least LOOKS like a mach-o (has a sane header); this would prevent us
+-	 *   from causing EBADMACHO panics further along the boot path.
+-	 */
+-
+-	/*
+-	 * There are no M_MOCKFS* definitions at the moment, just use M_TEMP.
+-	 */
+-
+ 	mockfs_mount_data = kalloc_type(struct mockfs_mount, Z_WAITOK | Z_ZERO);
+-	mockfs_fsnode_create(mp, MOCKFS_ROOT, &root_fsnode);
+-	mockfs_fsnode_create(mp, MOCKFS_DEV, &dev_fsnode);
+-	mockfs_fsnode_create(mp, MOCKFS_FILE, &file_fsnode);
++	if (!mockfs_mount_data) {
++		return ENOMEM;
++	}
++	lck_mtx_init(&mockfs_mount_data->mockfs_mnt_mtx, &mockfs_mtx_grp, LCK_ATTR_NULL);
++	mp->mnt_data = (typeof(mp->mnt_data))mockfs_mount_data;
+ 
+-	if (!root_fsnode || !dev_fsnode || !file_fsnode) {
+-		rvalue = ENOMEM;
++	if ((rvalue = mockfs_fsnode_create(mp, MOCKFS_ROOT, "", S_IFDIR | 0755,
++	    0, 0, 1, &root_fsnode)) != 0) {
+ 		goto done;
+ 	}
++	mockfs_mount_data->mockfs_root = root_fsnode;
+ 
+-	/*
+-	 * If rvp is a memory device (with a few caveats), we can point to the same physical memory as the device
+-	 *   and avoid pointless paging/copying; query the device node for the information we need to determine
+-	 *   if we can do this.
+-	 */
+-	bzero(&memdev_info, sizeof(memdev_info));
+-
+-	if (!VNOP_IOCTL(rvp, DKIOCGETMEMDEVINFO, (caddr_t)&memdev_info, 0, NULL)) {
+-		/*
+-		 * For the moment, we won't try to optimize when mi_phys is true.
+-		 */
+-		if (!mockfs_mount_data->mockfs_physical_memory) {
+-			mockfs_mount_data->mockfs_memory_backed = memdev_info.mi_mdev;
+-			mockfs_mount_data->mockfs_physical_memory = memdev_info.mi_phys;
+-			mockfs_mount_data->mockfs_memdev_base = memdev_info.mi_base;
+-			mockfs_mount_data->mockfs_memdev_size = memdev_info.mi_size;
+-		}
++	if ((rvalue = mockfs_fsnode_create(mp, MOCKFS_DEV, "dev", S_IFDIR | 0755,
++	    0, 0, 2, &dev_fsnode)) != 0) {
++		goto done;
+ 	}
++	if ((rvalue = mockfs_fsnode_adopt(root_fsnode, dev_fsnode)) != 0) {
++		goto done;
++	}
+ 
+-	lck_mtx_init(&mockfs_mount_data->mockfs_mnt_mtx, &mockfs_mtx_grp, LCK_ATTR_NULL);
+-
+-	/*
+-	 * All of the needed nodes/structures have been set up; now we just need to establish the relationships
+-	 *   between the various mockfs nodes.
+-	 */
+-	if ((rvalue = mockfs_fsnode_adopt(root_fsnode, dev_fsnode))) {
++	if ((rvalue = mockfs_dev_read(rvp, 0, &hdr, sizeof(hdr), ctx)) != 0) {
++		printf("mockfs: failed to read archive header: errno %d\n", rvalue);
+ 		goto done;
+ 	}
++	if (memcmp(hdr.magic, MOCKFS_ARCHIVE_MAGIC, 8) != 0) {
++		printf("mockfs: root device does not contain a CheaterFS archive\n");
++		rvalue = EINVAL;
++		goto done;
++	}
++	if (hdr.version != MOCKFS_ARCHIVE_VERSION) {
++		printf("mockfs: unsupported archive version %u\n", hdr.version);
++		rvalue = EINVAL;
++		goto done;
++	}
++	entry_count = hdr.entry_count;
++	total_size = hdr.total_size;
++	table_size = (size_t)entry_count * sizeof(struct mockfs_archive_entry);
++	if (entry_count == 0 || entry_count > MOCKFS_ARCHIVE_MAX_ENTRIES ||
++	    total_size < MOCKFS_ARCHIVE_HEADER_SIZE ||
++	    table_size > (2u * 1024u * 1024u) ||
++	    (uint64_t)table_size > total_size - MOCKFS_ARCHIVE_HEADER_SIZE) {
++		printf("mockfs: invalid archive table (entries=%u total=%llu)\n",
++		    entry_count, (unsigned long long)total_size);
++		rvalue = EINVAL;
++		goto done;
++	}
+ 
+-	if ((rvalue = mockfs_fsnode_adopt(root_fsnode, file_fsnode))) {
++	entries = kalloc_data(table_size, Z_WAITOK);
++	if (!entries) {
++		rvalue = ENOMEM;
+ 		goto done;
+ 	}
++	if ((rvalue = mockfs_dev_read(rvp, MOCKFS_ARCHIVE_HEADER_SIZE, entries,
++	    table_size, ctx)) != 0) {
++		printf("mockfs: failed to read archive entry table: errno %d\n", rvalue);
++		goto done;
++	}
+ 
+-	mockfs_mount_data->mockfs_root = root_fsnode;
+-	mp->mnt_data = (typeof(mp->mnt_data))mockfs_mount_data;
++	for (i = 0; i < entry_count; i++) {
++		rvalue = mockfs_add_archive_entry(root_fsnode, &entries[i],
++		    total_size, &next_fileid);
++		if (rvalue != 0) {
++			printf("mockfs: bad archive entry %u: errno %d\n", i, rvalue);
++			goto done;
++		}
++	}
++	rvalue = 0;
+ 
+ done:
++	if (entries) {
++		kfree_data(entries, table_size);
++	}
+ 	if (rvalue) {
+-		if (file_fsnode) {
+-			mockfs_fsnode_destroy(file_fsnode);
+-		}
+-		if (dev_fsnode) {
+-			mockfs_fsnode_destroy(dev_fsnode);
+-		}
++		mockfs_mount_data->mockfs_root = NULL;
+ 		if (root_fsnode) {
+-			mockfs_fsnode_destroy(root_fsnode);
++			(void) mockfs_fsnode_destroy(root_fsnode);
+ 		}
+-		if (mockfs_mount_data) {
+-			lck_mtx_destroy(&mockfs_mount_data->mockfs_mnt_mtx, &mockfs_mtx_grp);
+-			kfree_type(struct mockfs_mount, mockfs_mount_data);
+-		}
++		mp->mnt_data = NULL;
++		lck_mtx_destroy(&mockfs_mount_data->mockfs_mnt_mtx, &mockfs_mtx_grp);
++		kfree_type(struct mockfs_mount, mockfs_mount_data);
+ 	}
+ 
+ 	return rvalue;
+@@ -163,10 +393,6 @@
+ 	vflush_flags = 0;
+ 	mockfs_mnt = (mockfs_mount_t) mp->mnt_data;
+ 
+-	/*
+-	 * Reclaim the vnodes for the mount (forcibly, if requested; given that mockfs only support mountroot
+-	 *   at the moment, this should ALWAYS be forced),
+-	 */
+ 	if (mntflags & MNT_FORCE) {
+ 		vflush_flags |= FORCECLOSE;
+ 	}
+@@ -177,12 +403,6 @@
+ 		return rvalue;
+ 	}
+ 
+-	/*
+-	 * Past this point, errors are likely to be unrecoverable, so panic if we're given any excuse; we
+-	 *   need to teardown the mockfs_mnt data now, so that VFS can cleanup the mount structure.  Note
+-	 *   that clearing mockfs_root before destroying the fsnode tree is related to an implementation
+-	 *   detail of mockfs_fsnode_destroy (which will refuse to destroy the root node).
+-	 */
+ 	root_fsnode = mockfs_mnt->mockfs_root;
+ 	mockfs_mnt->mockfs_root = NULL;
+ 	rvalue = mockfs_fsnode_destroy(root_fsnode);
+--- a/bsd/miscfs/mockfs/mockfs_vnops.c
++++ b/bsd/miscfs/mockfs/mockfs_vnops.c
+@@ -28,8 +28,12 @@
+ 
+ #include <miscfs/mockfs/mockfs.h>
+ #include <miscfs/mockfs/mockfs_vnops.h>
+-#include <sys/ubc.h>
++#include <sys/dirent.h>
+ #include <sys/mount_internal.h>
++#include <sys/stat.h>
++#include <sys/ubc.h>
++#include <sys/uio.h>
++#include <sys/uio_internal.h>
+ #include <sys/vnode_internal.h>
+ #include <vfs/vfs_support.h>
+ 
+@@ -41,6 +45,9 @@
+  */
+ #define VOPFUNC int (*)(void *)
+ 
++#define MOCKFS_DIRENT_RECLEN(namlen) \
++	((sizeof(struct dirent) - (MAXNAMLEN + 1)) + (((namlen) + 1 + 3) & ~3))
++
+ /*
+  * VNOP functions that mockfs implements.  See xnu/bsd/sys/vnode_if.h for information on what
+  *   each function does in generic terms.
+@@ -52,131 +59,92 @@
+ int mockfs_pagein(struct vnop_pagein_args * ap);
+ int mockfs_reclaim(__unused struct vnop_reclaim_args * ap);
+ int mockfs_blockmap(struct vnop_blockmap_args * ap);
++int mockfs_readdir(struct vnop_readdir_args * ap);
+ 
+ /*
+- * struct vnop_lookup_args {
+- *   struct vnodeop_desc *a_desc; // We don't care about this (for now)
+- *   vnode_t a_dvp;               // vnode for the directory we are performing the lookup in
+- *   vnode_t *a_vpp;              // Return parameter: the vnode we matched the lookup to
+- *   struct componentname *a_cnp; // Description of the file we are looking for
+- *   vfs_context_t a_context;     // We don't care about this (for now)
+- * };
+- *
+  * mockfs_lookup:
+- *   Given a vnode for a directory (a_dvp) and a file description (a_cnp), looks for a file matching
+- *   the description in the directory, and give a vnode with an iocount for the file (*a_vpp), if the
+- *   file was found.  For mockfs, because we realistically have 3 vnodes, the filesystem information
+- *   is extremely sparse, so the details on naming are all implemented in mockfs_lookup; the generic VFS
+- *   information is enough for us to distinguish between all 3 files.  Any lookup not done in the root
+- *   vnode fails, by definition.  Each vnode has the following names in relation to the root vnode:
+- *
+- *   The root vnode:
+- *     "sbin"
+- *
+- *   The devfs vnode:
+- *     "dev"
+- *
+- *   The executable vnode
+- *     "launchd"
+- *
+- * Returns 0 on success, or an error.
++ *   Resolves a name in a mockfs directory.  "." and ".." are synthesized;
++ *   every other component is matched against the children of the in-memory
++ *   node tree built from the CheaterFS archive.
+  */
+ int
+ mockfs_lookup(struct vnop_lookup_args * ap)
+ {
+-	char held_char;
+ 	int rvalue;
+ 	int op;
+ 	mockfs_fsnode_t fsnode;
+ 	mockfs_fsnode_t target_fsnode;
+ 	vnode_t dvp;
+ 	vnode_t * vpp;
+-	vfs_context_t ctx;
+ 	struct componentname * cnp;
+ 
+ 	rvalue = 0;
+ 	dvp = ap->a_dvp;
+ 	vpp = ap->a_vpp;
+ 	cnp = ap->a_cnp;
+-	ctx = ap->a_context;
+ 	op = cnp->cn_nameiop;
+ 	fsnode = (mockfs_fsnode_t) dvp->v_data;
+ 	target_fsnode = NULL;
+ 
+-	if ((op == LOOKUP) && (fsnode->type == MOCKFS_ROOT)) {
+-		/*
+-		 * Okay, we're looking in the root directory, so we aren't necessarily
+-		 *   going to fail.  What are we looking for?
+-		 */
++	if (fsnode->type == MOCKFS_FILE) {
++		return ENOTDIR;
++	}
+ 
+-		held_char = cnp->cn_nameptr[cnp->cn_namelen];
+-		cnp->cn_nameptr[cnp->cn_namelen] = '\0';
++	if (op != LOOKUP) {
++		/* mockfs is read-only. */
++		return EROFS;
++	}
+ 
+-		/*
+-		 * We'll resolve sbin to /, and launchd to the executable for the moment, so that I don't
+-		 *   accidentally commit a change to the init_process pathname.  We map from name to node type
+-		 *   here, as mockfs doesn't current use names; just unique types.
+-		 */
+-		if (!strncmp(cnp->cn_nameptr, "sbin", 5)) {
+-			target_fsnode = fsnode;
+-		} else if (!strncmp(cnp->cn_nameptr, "dev", 4)) {
+-			mockfs_fsnode_child_by_type(fsnode, MOCKFS_DEV, &target_fsnode);
+-		} else if (!strncmp(cnp->cn_nameptr, "launchd", 8)) {
+-			mockfs_fsnode_child_by_type(fsnode, MOCKFS_FILE, &target_fsnode);
+-		} else {
+-			rvalue = ENOENT;
+-		}
+-
+-		cnp->cn_nameptr[cnp->cn_namelen] = held_char;
+-
+-		if (target_fsnode) {
+-			rvalue = mockfs_fsnode_vnode(target_fsnode, vpp);
+-		}
++	if (cnp->cn_namelen == 1 && cnp->cn_nameptr[0] == '.') {
++		target_fsnode = fsnode;
++	} else if (cnp->cn_namelen == 2 && cnp->cn_nameptr[0] == '.' &&
++	    cnp->cn_nameptr[1] == '.') {
++		target_fsnode = fsnode->parent ? fsnode->parent : fsnode;
+ 	} else {
+-		/*
+-		 * We aren't looking in root; the query may actually be reasonable, but we're not
+-		 *   going to support it.
+-		 */
+-		rvalue = ENOENT;
++		rvalue = mockfs_fsnode_child_by_name(fsnode, cnp->cn_nameptr,
++		    cnp->cn_namelen, &target_fsnode);
++		if (rvalue) {
++			return rvalue;
++		}
+ 	}
+ 
+-	return rvalue;
++	if (!target_fsnode) {
++		return ENOENT;
++	}
++	(void) op;
++	return mockfs_fsnode_vnode(target_fsnode, vpp);
+ }
+ 
+ /*
+- * struct vnop_getattr_args {
+- *   struct vnodeop_desc *a_desc; // We don't care about this (for now)
+- *   vnode_t a_vp;                // Pointer to the vnode we are interested in
+- *   struct vnode_attr *a_vap;    // Details the requested attributes, and used to return attributes
+- *   vfs_context_t a_context;     // We don't care about this (for now)
+- * };
+- *
+  * mockfs_getattr:
+- *   Given a vnode (a_vp), returns the attributes requested for that vnode (*a_vap).  For mockfs, we don't care
+- *   about the majority of attributes (we are not a fully featured filesystem).  We will return a minimal set of
+- *   attributes for any request, regardless of which attributes were requested, to ensure that we look like a sane
+- *   file, and so that permissions are set appropriately to allow execution of the executable vnode.
+- *
+- * Returns 0 on success, or an error.
++ *   Returns the cached inode attributes for the node.  Modes are real POSIX
++ *   modes (including S_IFMT) supplied by the archive or the built-in nodes so
++ *   that path resolution, open(2), access(2) and execve(2) behave normally.
+  */
+ int
+ mockfs_getattr(struct vnop_getattr_args * ap)
+ {
+-	/*
+-	 * For the moment, we don't actually care about most attributes.  We'll
+-	 *   deal with actually managing attributes as part of the general cleanup.
+-	 */
+ 	vnode_t vp;
+ 	mockfs_fsnode_t fsnode;
+ 	struct vnode_attr * vap;
++	uint32_t mode;
+ 
+ 	vp = ap->a_vp;
+ 	fsnode = (mockfs_fsnode_t)vp->v_data;
+ 	vap = ap->a_vap;
+ 	bzero(vap, sizeof(*vap));
+-	VATTR_RETURN(vap, va_nlink, 1); /* Simply assert that someone has at least one link to us */
+-	VATTR_RETURN(vap, va_mode, VREAD | VWRITE | VEXEC);
+-	VATTR_RETURN(vap, va_fileid, fsnode->type);
++
++	mode = fsnode->mode;
++	if (mode == 0) {
++		mode = ((vp->v_type == VREG) ? S_IFREG : S_IFDIR) | 0755;
++	}
++
++	VATTR_RETURN(vap, va_type, vp->v_type);
++	VATTR_RETURN(vap, va_nlink, (vp->v_type == VDIR) ? 2 : 1);
++	VATTR_RETURN(vap, va_mode, (mode_t)mode);
++	VATTR_RETURN(vap, va_uid, 0);
++	VATTR_RETURN(vap, va_gid, 0);
++	VATTR_RETURN(vap, va_fileid, fsnode->fileid);
+ 	VATTR_RETURN(vap, va_total_size, fsnode->size);
+ 	VATTR_RETURN(vap, va_total_alloc, fsnode->size);
+ 	VATTR_RETURN(vap, va_data_size, fsnode->size);
+@@ -186,23 +154,10 @@
+ }
+ 
+ /*
+- * struct vnop_read_args {
+- *   struct vnodeop_desc *a_desc; // We don't care about this (for now)
+- *   vnode_t a_vp;                // Pointer to the vnode we are interested in
+- *   struct uio *a_uio;           // Description of the request
+- *   int a_ioflag;                // IO flags (we don't care about these)
+- *   vfs_context_t a_context;     // We don't care about this (for now)
+- * };
+- *
+  * mockfs_read:
+- *   Given a vnode (a_vp), a set of flags (a_ioflag), and a description of a read request (a_uio), executes the read
+- *   request and returns the resulting data through the description (a_uio).  mockfs has very little to do here; we
+- *   merely mandate that any read attempt MUST be on VREG (our MOCKFS_FILE object), as it is the only vnode that has
+- *   a backing store that can support a read (the other node types being purely in-memory hacks).  Because we do not
+- *   support VNOP_OPEN, we can probably assume that the kernel is the only entity that will ever issue a VNOP_READ
+- *   (as part of the exec path) to a mockfs vnode.
+- *
+- * Returns 0 on success, or an error.
++ *   Regular files are backed by a contiguous byte range of the root device;
++ *   cluster_read drives that mapping through mockfs_blockmap and
++ *   mockfs_strategy.
+  */
+ int
+ mockfs_read(struct vnop_read_args * ap)
+@@ -214,16 +169,9 @@
+ 	vp = ap->a_vp;
+ 	fsnode = (mockfs_fsnode_t) vp->v_data;
+ 
+-	/*
+-	 * We're just an ugly frontend for the devnode, so we shouldn't need to do much for reads;
+-	 *   pass the work to cluster_read.
+-	 */
+ 	if (vp->v_type == VREG) {
+ 		rvalue = cluster_read(vp, ap->a_uio, fsnode->size, ap->a_ioflag);
+ 	} else {
+-		/*
+-		 * You've tried to read from a nonregular file; I hate you.
+-		 */
+ 		rvalue = ENOTSUP;
+ 	}
+ 
+@@ -231,16 +179,8 @@
+ }
+ 
+ /*
+- * struct vnop_reclaim_args {
+- *   struct vnodeop_desc *a_desc; // We don't care about this (for now)
+- *   vnode_t a_vp;                // Pointer to the vnode we are reclaiming
+- *   vfs_context_t a_context;     // We don't care about this (for now)
+- * };
+- *
+  * mockfs_reclaim:
+- *   Given a vnode (a_vp), performs any cleanup needed to allow VFS to reclaim the vnode.  Because the mockfs tree
+- *   is always in memory, we have very little to do as part of reclaim, so we'll just zero a few pointers and let
+- *   VFS reclaim the vnode.
++ *   Drop the backreference between the fsnode and its vnode.
+  */
+ int
+ mockfs_reclaim(struct vnop_reclaim_args * ap)
+@@ -257,17 +197,8 @@
+ }
+ 
+ /*
+- * struct vnop_strategy_args {
+- *   struct vnodeop_desc *a_desc; // We don't care about this (for now)
+- *   struct buf *a_bp;            // Description of the desired IO
+- * };
+- *
+  * mockfs_strategy:
+- *   Given an IO description (a_bp), does any preparations required by the filesystem, and then passes the IO off to
+- *   the appropriate device.  mockfs doesn't need to do anything to prepare for the IO, so we simply pass it off to
+- *   our backing device.
+- *
+- * Returns 0 on success, or an error.
++ *   Forward raw device I/O for the file's extents to the backing device.
+  */
+ int
+ mockfs_strategy(struct vnop_strategy_args * ap)
+@@ -275,20 +206,12 @@
+ 	int rvalue;
+ 	vnode_t dvp;
+ 
+-	/*
+-	 * We'll avoid checking for a memory-backed device here; we already do this for blockmap, which will be
+-	 *   called as part of the IO path.
+-	 */
+-
+ 	dvp = vfs_devvp(buf_vnode(ap->a_bp)->v_mount);
+ 
+ 	if (dvp) {
+ 		rvalue = buf_strategy(dvp, ap);
+ 		vnode_put(dvp);
+ 	} else {
+-		/*
+-		 * I'm not certain this is the BEST error to return for this case.
+-		 */
+ 		rvalue = EIO;
+ 	}
+ 
+@@ -296,73 +219,29 @@
+ }
+ 
+ /*
+- * struct vnop_pagein_args {
+- *   struct vnodeop_desc *a_desc; // We don't care about this (for now)
+- *   vnode_t a_vp;                // Pointer to the vnode we are interested in
+- *   upl_t a_pl;                  // Describes the pages that need to be paged in
+- *   upl_offset_t a_pl_offset;    // Offset in the UPL to start placing data at
+- *   off_t a_f_offset;            // File offset to begin paging in at
+- *   size_t a_size;               // Bytes of data to page in
+- *   int a_flags;                 // UPL flags (we don't care about these)
+- *   vfs_context_t a_context;     // We don't care about this (for now)
+- * };
+- *
+- * mockfs_pagegin:
+- *   Given a vnode (a_vp), and a region, described by an offset (a_f_offset) and a size (a_size), pages the region
+- *   into the given UPL (a_pl), starting at the UPL offset (a_pl_offset).  For mockfs, we don't have anything significant
+- *   to do for pagein, so we largely serve as a wrapper to the cluster_pagein routine.
+- *
+- * Returns 0 on success, or an error.
++ * mockfs_pagein:
++ *   UBC paging path for regular files.
+  */
+ int
+ mockfs_pagein(struct vnop_pagein_args * ap)
+ {
+ 	mockfs_fsnode_t fsnode;
+-	mockfs_mount_t mockfs_mnt;
+ 
+-	/*
+-	 * Nothing special needed from us; just nab the filesize and kick the work over to cluster_pagein.
+-	 */
+ 	fsnode = (mockfs_fsnode_t) ap->a_vp->v_data;
+-	mockfs_mnt = ((mockfs_mount_t) fsnode->mnt->mnt_data);
+-
+-	/*
+-	 * If we represent a memory backed device, we should be pointing directly to the backing store; we should never
+-	 *   see a pagein in this case.
+-	 */
+-	if (mockfs_mnt->mockfs_memory_backed) {
+-		panic("mockfs_pagein called for a memory-backed device");
+-	}
+-
+-	return cluster_pagein(ap->a_vp, ap->a_pl, ap->a_pl_offset, ap->a_f_offset, ap->a_size, fsnode->size, ap->a_flags);
++	return cluster_pagein(ap->a_vp, ap->a_pl, ap->a_pl_offset,
++	    ap->a_f_offset, ap->a_size, fsnode->size, ap->a_flags);
+ }
+ 
+ /*
+- * struct vnop_blockmap_args {
+- *   struct vnodeop_desc *a_desc; // We don't care about this (for now)
+- *   vnode_t a_vp;                // Pointer to the vnode we are interested in
+- *   off_t a_foffset;             // File offset we are interested in
+- *   size_t a_size;               // Size of the region we are interested in
+- *   daddr64_t *a_bpn;            // Return parameter: physical block number the region we are interest in starts at
+- *   size_t *a_run;               // Return parameter: number of contiguous bytes of data
+- *   void *a_poff;                // Unused, as far as I know
+- *   int a_flags;                 // Used to distinguish reads and writes; we don't care
+- *   vfs_context_t a_context;     // We don't care about this (for now)
+- * };
+- *
+  * mockfs_blockmap:
+- *   Given a vnode (a_vp), and a region, described by an offset (a_foffset), and a size (a_size), tells the caller
+- *   which physical block (on the backing device) the region begins at (*a_bpn), and how many bytes can be read
+- *   before the first discontinuity (*a_run).  For mockfs, because only VREG files are eligible for IO, and because
+- *   all VREG files are simply a frontend for the backing device, this mapping will always be one to one, and all we
+- *   need to do is convert the physical offset to the physical block number.
+- *
+- * Returns 0 on success, or an error.
++ *   Translates a file offset into a block number on the root device.  Each
++ *   file is a contiguous extent starting at fsnode->offset, aligned to the
++ *   device block size.
+  */
+ int
+ mockfs_blockmap(struct vnop_blockmap_args * ap)
+ {
+-	int rvalue;
++	int rvalue = 0;
+ 	off_t foffset;
+ 	size_t * run;
+ 	uint32_t blksize;
+@@ -370,40 +249,121 @@
+ 	vnode_t vp;
+ 	mockfs_fsnode_t fsnode;
+ 
+-	rvalue = 0;
+ 	foffset = ap->a_foffset;
+ 	run = ap->a_run;
+ 	bpn = ap->a_bpn;
+ 	vp = ap->a_vp;
+ 	fsnode = (mockfs_fsnode_t) vp->v_data;
+ 	blksize = vp->v_mount->mnt_devblocksize;
++	if (blksize == 0) {
++		blksize = DEV_BSIZE;
++	}
+ 
+-	/*
+-	 * If we represent a memory backed device, we should be pointing directly to the backing store; all IO should
+-	 *   be satisfied from the UBC, and any called to blockmap (inidicating an attempted IO to the backing store)
+-	 *   is therefore disallowed.
+-	 */
+-	if (((mockfs_mount_t) fsnode->mnt->mnt_data)->mockfs_memory_backed) {
+-		printf("mockfs_blockmap called for a memory-backed device\n");
++	if (!run || !bpn) {
++		return EINVAL;
+ 	}
++	if (vp->v_type != VREG) {
++		return ENOTSUP;
++	}
++	if (foffset < 0 || (uint64_t)foffset >= fsnode->size) {
++		return EIO;
++	}
+ 
+-	/*
+-	 * This will ultimately be simple; the vnode must be VREG (init), and the mapping will be 1 to 1.
+-	 *   This also means that their request should always be contiguous, so the run calculation is easy!
+-	 */
+-	if (vp->v_type == VREG) {
+-		*bpn = foffset / blksize;
+-		*run = fsnode->size - foffset;
++	*bpn = (daddr64_t)((fsnode->offset + (uint64_t)foffset) / blksize);
++	*run = (size_t)(fsnode->size - (uint64_t)foffset);
++	return 0;
++}
+ 
+-		if (ap->a_size > *run) {
+-			/* We've been asked for more data than the backing device can provide; we're done. */
+-			panic("mockfs_blockmap was asked for a region that extended past the end of the backing device");
++/*
++ * mockfs_readdir:
++ *   Emits classic 4-byte-aligned struct dirent records; vnode_readdir64()
++ *   converts them to struct direntry for getdirentries64(2).  The uio offset
++ *   is a byte cookie into the virtual directory stream (".", "..", children).
++ */
++int
++mockfs_readdir(struct vnop_readdir_args * ap)
++{
++	vnode_t vp;
++	struct uio * uio;
++	mockfs_fsnode_t fsnode;
++	mockfs_fsnode_t child;
++	off_t startpos;
++	off_t pos = 0;
++	int error = 0;
++	int idx = 0;
++	int nentries = 0;
++	boolean_t eof = FALSE;
++
++	vp = ap->a_vp;
++	uio = ap->a_uio;
++	if (vp->v_type != VDIR) {
++		return ENOTDIR;
++	}
++	if (ap->a_flags & (VNODE_READDIR_EXTENDED | VNODE_READDIR_REQSEEKOFF)) {
++		return EINVAL;
++	}
++
++	fsnode = (mockfs_fsnode_t) vp->v_data;
++	startpos = uio->uio_offset;
++	child = fsnode->children;
++
++	for (;;) {
++		const char * name;
++		uint8_t dtype;
++		uint64_t ino;
++		int namlen;
++		int reclen;
++		struct dirent dirent;
++
++		if (idx == 0) {
++			name = ".";
++			dtype = DT_DIR;
++			ino = fsnode->fileid;
++		} else if (idx == 1) {
++			name = "..";
++			dtype = DT_DIR;
++			ino = fsnode->parent ? fsnode->parent->fileid : fsnode->fileid;
++		} else if (child) {
++			name = child->name;
++			dtype = (child->type == MOCKFS_FILE) ? DT_REG : DT_DIR;
++			ino = child->fileid;
++			child = child->next;
++		} else {
++			eof = TRUE;
++			break;
+ 		}
+-	} else {
+-		rvalue = ENOTSUP;
++
++		namlen = (int)strlen(name);
++		reclen = (int)MOCKFS_DIRENT_RECLEN(namlen);
++
++		if (pos >= startpos) {
++			if (uio_resid(uio) < reclen) {
++				break;
++			}
++			bzero(&dirent, sizeof(dirent));
++			dirent.d_ino = (ino_t)ino;
++			dirent.d_reclen = (__uint16_t)reclen;
++			dirent.d_type = dtype;
++			dirent.d_namlen = (__uint8_t)namlen;
++			strlcpy(dirent.d_name, name, sizeof(dirent.d_name));
++			error = uiomove((caddr_t)&dirent, reclen, uio);
++			if (error) {
++				break;
++			}
++			nentries++;
++		}
++		pos += reclen;
++		idx++;
+ 	}
+ 
+-	return rvalue;
++	uio->uio_offset = pos;
++	if (ap->a_eofflag) {
++		*ap->a_eofflag = eof ? 1 : 0;
++	}
++	if (ap->a_numdirent) {
++		*ap->a_numdirent = nentries;
++	}
++	return error;
+ }
+ 
+ int(**mockfs_vnodeop_p)(void *);
+@@ -411,10 +371,10 @@
+ 	{ .opve_op = &vnop_default_desc, .opve_impl = (VOPFUNC) vn_default_error }, /* default */
+ 	{ .opve_op = &vnop_lookup_desc, .opve_impl = (VOPFUNC) mockfs_lookup }, /* lookup */
+ 	{ .opve_op = &vnop_create_desc, .opve_impl = (VOPFUNC) err_create },/* create */
+-	{ .opve_op = &vnop_open_desc, .opve_impl = (VOPFUNC) err_open }, /* open */
++	{ .opve_op = &vnop_open_desc, .opve_impl = (VOPFUNC) nop_open }, /* open */
+ 	{ .opve_op = &vnop_mknod_desc, .opve_impl = (VOPFUNC) err_mknod }, /* mknod */
+-	{ .opve_op = &vnop_close_desc, .opve_impl = (VOPFUNC) err_close }, /* close */
+-	{ .opve_op = &vnop_access_desc, .opve_impl = (VOPFUNC) err_access }, /* access */
++	{ .opve_op = &vnop_close_desc, .opve_impl = (VOPFUNC) nop_close }, /* close */
++	{ .opve_op = &vnop_access_desc, .opve_impl = (VOPFUNC) nop_access }, /* access */
+ 	{ .opve_op = &vnop_getattr_desc, .opve_impl = (VOPFUNC) mockfs_getattr }, /* getattr */
+ 	{ .opve_op = &vnop_setattr_desc, .opve_impl = (VOPFUNC) err_setattr }, /* setattr */
+ 	{ .opve_op = &vnop_read_desc, .opve_impl = (VOPFUNC) mockfs_read }, /* read */
+@@ -429,7 +389,7 @@
+ 	{ .opve_op = &vnop_mkdir_desc, .opve_impl = (VOPFUNC) err_mkdir }, /* mkdir */
+ 	{ .opve_op = &vnop_rmdir_desc, .opve_impl = (VOPFUNC) err_rmdir }, /* rmdir */
+ 	{ .opve_op = &vnop_symlink_desc, .opve_impl = (VOPFUNC) err_symlink }, /* symlink */
+-	{ .opve_op = &vnop_readdir_desc, .opve_impl = (VOPFUNC) err_readdir }, /* readdir */
++	{ .opve_op = &vnop_readdir_desc, .opve_impl = (VOPFUNC) mockfs_readdir }, /* readdir */
+ 	{ .opve_op = &vnop_readlink_desc, .opve_impl = (VOPFUNC) err_readlink }, /* readlink */
+ 	{ .opve_op = &vnop_inactive_desc, .opve_impl = (VOPFUNC) err_inactive }, /* inactive */
+ 	{ .opve_op = &vnop_reclaim_desc, .opve_impl = (VOPFUNC) mockfs_reclaim }, /* reclaim */

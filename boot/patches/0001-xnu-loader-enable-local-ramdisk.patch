@@ -34,7 +34,7 @@ index b6dd77a..3214f9b 100644
    if (memory_map != NULL)
      dt_add_child(ctx, chosen, memory_map);
 diff --git a/src/main.c b/src/main.c
-index 308ef16..cf1e053 100644
+index 308ef16..0c24bc1 100644
 --- a/src/main.c
 +++ b/src/main.c
 @@ -26,7 +26,7 @@ static BOOLEAN boot_args_has_rd(const CHAR8 *args) {
@@ -46,7 +46,27 @@ index 308ef16..cf1e053 100644
    UINTN len = 0;
    CHAR8 *copy = NULL;
  
-@@ -440,9 +440,9 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
+@@ -51,6 +51,19 @@ static EFI_STATUS append_ramdisk_boot_arg(
+   return EFI_SUCCESS;
+ }
+ 
++static UINT8 *emit_mmap_descriptor(UINT8 *dst, UINTN dsz,
++                                   const EFI_MEMORY_DESCRIPTOR *src,
++                                   EFI_MEMORY_TYPE type,
++                                   UINT64 start, UINT64 pages) {
++  EFI_MEMORY_DESCRIPTOR *slot = (EFI_MEMORY_DESCRIPTOR *)dst;
++  for (UINTN b = 0; b < dsz; b++)
++    ((UINT8 *)slot)[b] = ((const UINT8 *)src)[b];
++  slot->Type = type;
++  slot->PhysicalStart = start;
++  slot->NumberOfPages = pages;
++  return dst + dsz;
++}
++
+ static EFI_STATUS load_ramdisk(AppContext *ctx) {
+   EFI_FILE_PROTOCOL *root = NULL;
+   FileBuffer image = {0};
+@@ -440,9 +453,9 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
  
    log_info(L"entry vm=0x%lx -> host=0x%lx\r\n", entry_vmaddr, (UINT64)(UINTN)host_entry);
  
@@ -59,7 +79,7 @@ index 308ef16..cf1e053 100644
  
    BootArgsState boot_state = {0};
  
-@@ -494,14 +494,13 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
+@@ -494,14 +507,13 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
      log_info(L"no boot-args.txt found (%r); using default boot args\r\n", args_status);
    }
  
@@ -81,3 +101,112 @@ index 308ef16..cf1e053 100644
  
    status = boot_build_args(&ctx, cmdline, &load_result, &boot_state);
    if (EFI_ERROR(status)) {
+@@ -680,26 +692,17 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
+     /* NO log_info here: this runs post-ExitBootServices, ConOut is dead. */
+   }
+ 
+-  /* Relocate the EFI memory map to mm_fixed and coalesce adjacent
++  /* Relocate the EFI memory map to mm_fixed, reserve the RAMDisk range so
++   * XNU's physical allocator cannot reuse it, and coalesce adjacent
+    * same-type descriptors to keep entry count within XNU's zone limit. */
+   {
+     UINT8 *src = (UINT8 *)(UINTN)boot_state.args->MemoryMap;
+     UINT8 *dst = (UINT8 *)(UINTN)mm_fixed;
+     UINTN sz = (UINTN)boot_state.args->MemoryMapSize;
+     UINTN dsz = (UINTN)boot_state.args->MemoryMapDescriptorSize;
+-
+-    for (UINTN wi = 0; wi < (sz + 7) / 8; wi++)
+-      ((UINT64 *)dst)[wi] = ((UINT64 *)src)[wi];
+-
+     UINTN n = sz / dsz;
+-    for (UINTN i = 0; i < n; i++) {
+-      EFI_MEMORY_DESCRIPTOR *d = (EFI_MEMORY_DESCRIPTOR *)(dst + i * dsz);
+-      if (d->Type == EfiLoaderCode     ||
+-          d->Type == EfiLoaderData     ||
+-          d->Type == EfiBootServicesCode ||
+-          d->Type == EfiBootServicesData)
+-        d->Type = EfiConventionalMemory;
+-    }
++    UINT64 rd_start = (UINT64)ctx.ramdisk_phys;
++    UINT64 rd_end = rd_start + (UINT64)ctx.ramdisk_size;
+ 
+     serial_trace((CONST CHAR8 *)"mmap src   ", (UINT64)(UINTN)src);
+     serial_trace((CONST CHAR8 *)"mmap dst   ", (UINT64)mm_fixed);
+@@ -708,22 +711,50 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
+     serial_trace((CONST CHAR8 *)"mmap in    ", (UINT64)n);
+ 
+     /* The relocated map must fit the 16 pages reserved at XNU_MEMMAP_PHYS. */
+-    if (sz > 16 * EFI_PAGE_SIZE) {
++    if (sz > 16 * EFI_PAGE_SIZE || (n + 2) * dsz > 16 * EFI_PAGE_SIZE) {
+       serial_trace((CONST CHAR8 *)"FATAL mmap exceeds reserved bytes ",
+                    (UINT64)(16 * EFI_PAGE_SIZE));
+       for (;;) { }
+     }
+ 
+-    UINTN out = 0;
++    UINT8 *outp = dst;
+     for (UINTN i = 0; i < n; i++) {
++      EFI_MEMORY_DESCRIPTOR *cur = (EFI_MEMORY_DESCRIPTOR *)(src + i * dsz);
++      EFI_MEMORY_TYPE type = cur->Type;
++      if (type == EfiLoaderCode     ||
++          type == EfiLoaderData     ||
++          type == EfiBootServicesCode ||
++          type == EfiBootServicesData)
++        type = EfiConventionalMemory;
++
++      UINT64 start = cur->PhysicalStart;
++      UINT64 end = start + ((UINT64)cur->NumberOfPages << EFI_PAGE_SHIFT);
++
++      if (ctx.ramdisk_size != 0 && start < rd_end && end > rd_start) {
++        /* Split the descriptor around the RAMDisk and keep its pages reserved. */
++        if (start < rd_start) {
++          outp = emit_mmap_descriptor(outp, dsz, cur, type, start,
++                                      (rd_start - start) >> EFI_PAGE_SHIFT);
++        }
++        UINT64 mid_start = start > rd_start ? start : rd_start;
++        UINT64 mid_end = end < rd_end ? end : rd_end;
++        outp = emit_mmap_descriptor(outp, dsz, cur, EfiReservedMemoryType,
++                                    mid_start, (mid_end - mid_start) >> EFI_PAGE_SHIFT);
++        if (end > rd_end) {
++          outp = emit_mmap_descriptor(outp, dsz, cur, type, rd_end,
++                                      (end - rd_end) >> EFI_PAGE_SHIFT);
++        }
++      } else {
++        outp = emit_mmap_descriptor(outp, dsz, cur, type, start, cur->NumberOfPages);
++      }
++    }
++
++    UINTN nout = (UINTN)((outp - dst) / dsz);
++    UINTN w = 0;
++    for (UINTN i = 0; i < nout; i++) {
+       EFI_MEMORY_DESCRIPTOR *cur  = (EFI_MEMORY_DESCRIPTOR *)(dst + i * dsz);
+-      /* `out` is the next free slot, so the previously emitted descriptor is
+-       * at out-1. Using `out` here made prev and cur the same pointer on every
+-       * iteration (out stayed equal to i precisely because nothing ever
+-       * merged), so every comparison was a descriptor against itself and the
+-       * coalescing pass silently did nothing. */
+       EFI_MEMORY_DESCRIPTOR *prev =
+-          out > 0 ? (EFI_MEMORY_DESCRIPTOR *)(dst + (out - 1) * dsz) : NULL;
++          w > 0 ? (EFI_MEMORY_DESCRIPTOR *)(dst + (w - 1) * dsz) : NULL;
+       if (prev != NULL &&
+           cur->Type      == prev->Type &&
+           cur->Attribute == prev->Attribute &&
+@@ -731,14 +762,15 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
+               prev->PhysicalStart + (prev->NumberOfPages << EFI_PAGE_SHIFT)) {
+         prev->NumberOfPages += cur->NumberOfPages;
+       } else {
+-        if (out != i) {
+-          EFI_MEMORY_DESCRIPTOR *slot = (EFI_MEMORY_DESCRIPTOR *)(dst + out * dsz);
++        if (w != i) {
++          EFI_MEMORY_DESCRIPTOR *slot = (EFI_MEMORY_DESCRIPTOR *)(dst + w * dsz);
+           for (UINTN b = 0; b < dsz; b++)
+             ((UINT8 *)slot)[b] = ((UINT8 *)cur)[b];
+         }
+-        out++;
++        w++;
+       }
+     }
++    UINTN out = w;
+ 
+     serial_trace((CONST CHAR8 *)"mmap out   ", (UINT64)out);
+ 

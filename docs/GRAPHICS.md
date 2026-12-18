@@ -6,8 +6,9 @@ Cheater OS does not use Apple's WindowServer, CoreAnimation, Metal or Quartz.
 Those are proprietary and unavailable. The graphics stack is an independent
 software renderer and compositor written for this project.
 
-The current repository contains branding and wallpapers. It does not yet claim
-a working framebuffer path or compositor.
+The current repository contains branding and wallpapers and has reached a
+serial-console userspace boot (Cheater shell running under XNU). It does not
+yet claim a working framebuffer path or compositor.
 
 ## Layers
 

@@ -52,7 +52,7 @@ int main(long argc, char **argv, char **envp)
         }
 
         if (pid < 0) {
-            /* No fork support yet: execute the shell in PID 1 directly. */
+            /* No fork support: execute the shell in PID 1 directly. */
             char *shell_argv[] = { "/bin/csh-cheater", CHEATER_NULL };
             cheater_execve(shell_argv[0], shell_argv, envp);
             print("cheater-init: unable to start shell\n");

@@ -26,11 +26,11 @@ mkdir -p "$ESP_DIR/EFI/BOOT"
 
 cp "$LOADER" "$ESP_DIR/EFI/BOOT/BOOTX64.EFI"
 cp "$KERNEL" "$ESP_DIR/EFI/BOOT/kernel"
-# mockfs bring-up: boot the root device as a single Mach-O executable.
+# mockfs bring-up: boot the CheaterFS archive as the root device.
 # The full HFS+ root image remains at build/rootfs.img for the HFS+ path.
 if [ -f "$MOCKFS" ]; then
     cp "$MOCKFS" "$ESP_DIR/ramdisk.img"
-    echo "ramdisk.img payload: mockfs executable (cheater-init)"
+    echo "ramdisk.img payload: CheaterFS archive (mockfs root)"
 else
     cp "$ROOTFS" "$ESP_DIR/ramdisk.img"
     echo "ramdisk.img payload: HFS+ root image"
