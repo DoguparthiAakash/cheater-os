@@ -53,6 +53,9 @@ def main():
     parser.add_argument('--mode', choices=['velocity', 'xnu'], required=True)
     args = parser.parse_args()
     media = args.media.resolve(strict=True)
+    formats = {'.img': 'raw', '.vdi': 'vdi'}
+    if media.suffix not in ('.iso', *formats):
+        parser.error('media must be an ISO, raw IMG or VirtualBox VDI')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     stem = media.name.replace('.', '-')
@@ -64,7 +67,7 @@ def main():
         shutil.copyfile(template, variables)
         path = base/'qmp.sock'
         disk = ['-cdrom', str(media), '-boot', 'order=d'] if media.suffix == '.iso' else [
-            '-drive', f'file={media},format=raw,snapshot=on', '-boot', 'order=c']
+            '-drive', f'file={media},format={formats[media.suffix]},snapshot=on', '-boot', 'order=c']
         cmd = ['qemu-system-x86_64', '-machine', 'q35', '-accel', 'tcg', '-cpu', 'Haswell',
                '-smp', '2', '-m', '2048', '-nic', 'none', '-display', 'none', '-vga', 'std',
                '-no-reboot', '-serial', f'file:{log}', '-qmp', f'unix:{path},server=on,wait=off',

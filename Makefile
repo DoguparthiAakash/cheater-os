@@ -44,7 +44,7 @@ help:
 	@echo "  test-static  run portable regression tests"
 	@echo "  velocity     build standalone UEFI graphical preview (Linux x64)"
 	@echo "  test-velocity test the desktop renderer on the host"
-	@echo "  media        package preview into GPT IMG and UEFI ISO (Linux)"
+	@echo "  media        package preview into GPT IMG, VDI and UEFI ISO (Linux)"
 	@echo "  run           boot the QEMU/OVMF image (needs QEMU)"
 	@echo "  debug         boot QEMU with a GDB stub"
 	@echo "  test          run host-side tests"

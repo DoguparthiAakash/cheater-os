@@ -16,7 +16,7 @@ jobs:
       - name: Install firmware build and VM tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential binutils python3-pil mtools gdisk xorriso qemu-system-x86 ovmf
+          sudo apt-get install -y build-essential binutils python3-pil mtools gdisk xorriso qemu-system-x86 qemu-utils ovmf
       - name: Renderer regression tests (ASan and UBSan)
         run: make test-velocity
       - name: Compile and package EFI application
@@ -27,12 +27,6 @@ jobs:
           cp LICENSE THIRD_PARTY_NOTICES sources.lock docs/VELOCITY_PREVIEW.md build/artifacts/velocity/
           cp upstream/gnu-efi/LICENSE upstream/gnu-efi/licenses/* build/artifacts/velocity/licenses/gnu-efi/
           cp assets/fonts/OFL-Inter.txt build/artifacts/velocity/licenses/
-      - name: Upload standalone GUI ISO and IMG
-        uses: actions/upload-artifact@v4
-        with:
-          name: velocity-preview-x64
-          path: build/artifacts/velocity/
-          if-no-files-found: error
       - name: Test UEFI ISO in QEMU
         run: python3 scripts/smoke-media.py --mode velocity --output build/smoke/velocity build/artifacts/velocity/velocity-preview-x64.iso
       - name: Test UEFI GPT IMG in QEMU
@@ -40,6 +34,11 @@ jobs:
         run: |
           test -f build/artifacts/velocity/velocity-preview-x64.img
           python3 scripts/smoke-media.py --mode velocity --output build/smoke/velocity build/artifacts/velocity/velocity-preview-x64.img
+      - name: Test VirtualBox VDI in QEMU
+        if: always()
+        run: |
+          test -f build/artifacts/velocity/velocity-preview-x64.vdi
+          python3 scripts/smoke-media.py --mode velocity --output build/smoke/velocity build/artifacts/velocity/velocity-preview-x64.vdi
       - name: Upload GUI boot evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -47,6 +46,12 @@ jobs:
           name: velocity-qemu-evidence
           path: build/smoke/velocity/
           if-no-files-found: ignore
+      - name: Upload GUI media only after successful boot tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: velocity-preview-x64
+          path: build/artifacts/velocity/
+          if-no-files-found: error
   xnu-build:
     name: XNU x86-64 kernel and userspace - compile
     runs-on: macos-15-intel
@@ -113,7 +118,7 @@ jobs:
       - name: Install image and VM tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y mtools gdisk xorriso qemu-system-x86 ovmf
+          sudo apt-get install -y mtools gdisk xorriso qemu-system-x86 qemu-utils ovmf
       - name: Verify staged assets and create ISO/IMG
         run: |
           python3 scripts/verify-image.py --staging build/xnu-stage/esp

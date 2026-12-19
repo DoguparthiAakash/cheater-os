@@ -45,7 +45,7 @@ run must independently compile and boot-test its own artifacts.
 
 [**GitHub Actions — Build boot media**](https://github.com/DoguparthiAakash/cheater-os/actions/workflows/boot-media.yml)
 
-The workflow produces downloadable ISO and GPT IMG files with SHA-256
+The workflow produces downloadable ISO, GPT IMG and VirtualBox VDI files with SHA-256
 checksums. The standalone **Velocity preview** is an independent UEFI GUI
 with display information, keyboard navigation, pointer support where available
 and light/dark themes. The **experimental XNU media** requires a successful

@@ -5,15 +5,15 @@ and select the desired completed run. Use the Artifacts section at the bottom.
 
 | Artifact | Contents |
 |---|---|
-| velocity-preview-x64 | Standalone GUI ISO, GPT disk IMG, SHA256SUMS.txt, licenses |
+| velocity-preview-x64 | Standalone GUI ISO, GPT disk IMG, VirtualBox VDI, SHA256SUMS.txt, licenses |
 | velocity-qemu-evidence | Serial logs, QEMU logs and screenshots of the tested GUI |
-| cheater-xnu-x64-experimental | XNU loader, kernel and mockfs payload packaged into ISO and GPT IMG; validation report and licenses |
+| cheater-xnu-x64-experimental | XNU loader, kernel and mockfs payload packaged into ISO, GPT IMG and VDI; validation report and licenses |
 | xnu-build-logs | Compiler/header-export diagnostics |
 | xnu-qemu-evidence | Experimental XNU boot observation, not a successful boot certification |
 
 The XNU artifact exists only if all required compilation and packaging steps
-succeed. The independent preview can build even if XNU fails. An artifact being
-present does **not** by itself mean QEMU or physical hardware testing passed.
+succeed. The independent preview can build even if XNU fails. The standalone GUI media is published only after its QEMU tests succeed.
+Experimental XNU artifacts still do not imply QEMU or physical hardware boot success.
 Read the job results and evidence. The source commit and pinned upstream
 versions are available in the run and included sources.lock.
 
@@ -33,6 +33,28 @@ Alternatively use the provided `scripts/smoke-media.py` from the same
 repository revision with the downloaded media and correct mode. The preview
 exits back to firmware on Esc. XNU is a bring-up target; do not expect a
 graphical XNU session or persistent root filesystem.
+
+## VirtualBox: no bootable medium found
+
+If EFI is enabled but the optical ISO is not detected, use the VDI. It contains
+the same GPT disk and EFI System Partition as the IMG. The pipeline verifies
+the VDI conversion and checks GUI boot and keyboard response in QEMU; it does
+not certify the Oracle VirtualBox hypervisor itself.
+
+1. Extract the latest ZIP. In VirtualBox create a new **Other/Unknown (64-bit)**
+   VM with 2 GiB RAM. Skip unattended installation.
+2. Use an existing virtual hard disk: `velocity-preview-x64.vdi`. Remove
+   any blank hard disk and eject the ISO. Attach the VDI to a SATA controller.
+3. Enable EFI, disable Secure Boot if available, set Hard Disk first in the
+   boot order. Disable 3D acceleration.
+4. Start the VM. If it enters an EFI shell, type `map -r` and look for an
+   FS mapping corresponding to the Cheater media. On that filesystem,
+   for example `fs0:`, run `\EFI\BOOT\BOOTX64.EFI` manually.
+   If there is no filesystem mapping, power off and check disk attachment.
+5. If it still fails, capture the VirtualBox error and the VM's `VBox.log`
+   (from the VM log viewer). Report VirtualBox version and host architecture.
+
+Do not use a physical disk as a VDI or modify your existing OS disk.
 
 ## Physical test (experimental)
 

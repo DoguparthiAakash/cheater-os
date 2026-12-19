@@ -20,13 +20,14 @@ persistent settings. It does not load XNU or call ExitBootServices.
 ## Build / test
 
 On x86-64 Linux install GCC, binutils, Python 3 + Pillow, make, Git, mtools,
-gdisk, xorriso, QEMU and OVMF. Then:
+gdisk, xorriso, QEMU (including qemu-img) and OVMF. Then:
 
 ```sh
 make test-velocity
 make media
 python3 scripts/smoke-media.py --mode velocity --output build/smoke/velocity build/artifacts/velocity/velocity-preview-x64.iso
 python3 scripts/smoke-media.py --mode velocity --output build/smoke/velocity build/artifacts/velocity/velocity-preview-x64.img
+python3 scripts/smoke-media.py --mode velocity --output build/smoke/velocity build/artifacts/velocity/velocity-preview-x64.vdi
 ```
 
 The renderer tests independently exercise clipping, state transitions and
