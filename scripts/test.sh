@@ -74,6 +74,21 @@ else
 fi
 
 echo
+echo "-- shell navigation --"
+out="$(printf 'pwd\ncd /tmp\npwd\ncd ..\npwd\nexit\n' | "$BIN/csh-cheater" 2>&1)"
+if printf '%s' "$out" | grep -q 'cheater:/tmp' && printf '%s' "$out" | grep -q 'cheater:/
+    echo "Some tests failed."
+    exit 1
+fi
+echo "All host tests passed."
+; then
+    echo "[pass] cd and pwd"
+else
+    echo "[fail] cd and pwd"
+    fail=1
+fi
+
+echo
 if [ "$fail" -ne 0 ]; then
     echo "Some tests failed."
     exit 1
