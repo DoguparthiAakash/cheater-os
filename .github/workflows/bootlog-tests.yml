@@ -1,0 +1,22 @@
+name: Boot log diagnostics
+
+on:
+  push:
+    branches: [master, "feature/**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  bootlog-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run boot log unit tests
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Check diagnostic CLI
+        run: python scripts/bootlog.py --help

@@ -14,7 +14,8 @@ fi
 
 mkdir -p "$(dirname "$OUT")"
 echo "Building iig from PureDarwin iig-tools"
-"$CXX" -nostdinc++ -isystem "$SDK/usr/include/c++/v1" \
+"$CXX" -isysroot "$SDK" -stdlib=libc++ \
+    -nostdinc++ -isystem "$SDK/usr/include/c++/v1" \
     -std=c++17 -O2 -Wall \
     -I"$SRC/include" \
     "$SRC/src/main.cpp" "$SRC/src/parse.cpp" "$SRC/src/codegen.cpp" \

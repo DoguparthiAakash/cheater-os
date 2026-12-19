@@ -8,6 +8,10 @@ BIN="$ROOT/build/userspace/bin"
 echo "Cheater OS host tests"
 echo "====================="
 
+echo
+echo "-- Python diagnostic tests --"
+python3 -m unittest discover -s "$ROOT/tests" -p 'test_*.py' -v
+
 fail=0
 check() {
     local name="$1"; shift
@@ -66,6 +70,21 @@ if "$BIN/cheaterfetch" | grep -q "Cheater OS"; then
     echo "[pass] cheaterfetch banner"
 else
     echo "[fail] cheaterfetch banner"
+    fail=1
+fi
+
+echo
+echo "-- shell navigation --"
+out="$(printf 'pwd\ncd /tmp\npwd\ncd ..\npwd\nexit\n' | "$BIN/csh-cheater" 2>&1)"
+if printf '%s' "$out" | grep -q 'cheater:/tmp' && printf '%s' "$out" | grep -q 'cheater:/
+    echo "Some tests failed."
+    exit 1
+fi
+echo "All host tests passed."
+; then
+    echo "[pass] cd and pwd"
+else
+    echo "[fail] cd and pwd"
     fail=1
 fi
 

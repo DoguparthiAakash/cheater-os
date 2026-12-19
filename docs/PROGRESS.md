@@ -1,61 +1,54 @@
 # Progress
 
-Last updated: 2026-12-12.
+Last updated: 2026-12-19.
 
 ## Verified complete
 
 - Project repository, directory layout and source lock.
-- Dependency doctor (`make doctor`).
-- Pinned fetch tool and applied kernel patches (0001–0006).
-- Shadow SDK with independent `availability.pl`.
-- `iig` built from PureDarwin iig-tools.
-- `libfirehose_kernel.a` built from Apple libdispatch source.
+- Dependency doctor (make doctor).
+- Pinned upstream source fetch and version-controlled XNU patch series.
+- Shadow SDK, independent availability.pl, iig and kernel firehose archive.
 - **Real XNU 8020.140.41 kernel built** as Mach-O x86_64.
-- **Static Mach-O userspace built**: `cheater-init`, `csh-cheater`,
-  `cheaterfetch`.
-- Shell smoke-tested on the host (built-ins, `ls`, `cat`, `cheaterfetch`).
-- Raw HFS+ root image built (64 MB).
-- Branding: logo, wordmark, boot logo, system icon, wallpapers, fonts.
-- Documentation set.
-- **UEFI loader built** (`BOOTX64.EFI`, PE32+ EFI application) and ESP image
-  assembled with OVMF.
-- **QEMU/OVMF boots the loader and the real XNU kernel.** The kernel reaches
-  VM setup, the zone allocator, scheduler, IPC, ulock and I/O Kit, with full
-  serial output captured in `build/logs/qemu-boot4.log`.
+- **Static Mach-O userspace built**: cheater-init, csh-cheater, cheaterfetch; shell host smoke tests passed.
+- Raw HFS+ root image and mockfs bring-up payload builder.
+- UEFI loader built as PE32+ EFI application; ESP image assembled with OVMF.
+- QEMU/OVMF boot reached XNU VM setup, scheduler, IPC, ulock and I/O Kit. The last recorded serial log is from 2026-12-12 and ends at the ACPI platform-expert panic.
 
-## In progress
+## Implemented but not yet verified by a fresh kernel boot
 
-- Platform expert integration. The first real boot reaches I/O Kit and panics
-  with `Unable to find driver for this platform: "ACPI"` because no
-  `IOPlatformExpert` subclass is present. PDACPIPlatform and IOACPIFamily are
-  fetched but are not part of the kernel image or a loadable kext set yet.
+- **Patch 0007 — CheaterPlatformExpert:** adds a minimal in-kernel IODTPlatformExpert subclass and a high-priority personality for the loader's ACPI root nub. It uses the generic IOPlatformExpert::configure() path to avoid the device-tree NVRAM assertion in IODTPlatformExpert::processTopLevel(), and restricts the initial boot to one CPU. This is a temporary bring-up expert, not a complete ACPI implementation.
+- **Patches 0008–0011:** add an early PRNG fallback, tolerate the absent pthread kext, publish the commpage after population, and guard TCP Fast Open when corecrypto is absent.
+- **Patch 0012:** enables XNU's built-in mockfs filesystem.
+- **Loader patch 0001:** loads local ramdisk.img, publishes the RAMDisk device-tree property and appends rd=md0.
+- **Mockfs root payload:** build-rootfs.sh stages cheater-init as the mockfs image payload.
+- **Boot diagnostics:** scripts/bootlog.py reports only milestones observed in a supplied serial log. Unit tests cover the known ACPI panic and later platform/root/PID 1/shell markers.
+- **Build ordering:** the Makefile exports XNU headers before building libfirehose_kernel.a, makes upstream fetch an explicit prerequisite, and wires kernel/userspace/loader prerequisites into image creation.
+- **CI:** a macOS workflow is configured to build XNU, build the loader and userspace, assemble the image, boot QEMU and upload logs/artifacts. The workflow must complete before these later changes are considered validated.
 
-## Blocked
+## Current blockers / unknowns
 
-- XNU 11215 (modern) — private KDK `TrustCache/API.h` / TXM. XNU 8020 chosen.
-- Reaching `bsd_init`/`/sbin/launchd` — requires the platform expert.
-- Ramdisk mounting — xnu-loader's ramdisk support is present but commented out
-  in `upstream/xnu-loader/src/main.c`; it will be enabled once the kernel
-  reaches BSD.
-- Graphics/compositor — design only; not started in code.
+- No fresh QEMU log yet confirms that patch 0007's platform expert is selected.
+- Reaching bsd_init, mounting mockfs as md0, starting PID 1 and reaching the shell remain unverified.
+- The minimal platform expert does not provide full ACPI enumeration, AP startup, interrupt-controller support or power-management support.
+- The multi-file HFS+ root path is not the current mockfs boot path.
+- Graphics/compositor and Velocity Desktop are not implemented in code.
 
 ## Artifacts
 
 | Artifact | Path | State |
 |---|---|---|
-| Kernel | `build/kernel/kernel.release` | Built, verified Mach-O, boots in QEMU |
-| Userspace | `build/userspace/bin/*` | Built, host-tested |
-| Root image | `build/rootfs.img` | Built, HFS+ |
-| Loader | `build/bootloader/BOOTX64.EFI` | Built, PE32+ EFI |
-| ESP image | `build/image/esp.img` | Built, boots under OVMF |
-| Boot log | `build/logs/qemu-boot4.log` | Current latest kernel serial log |
-| GDB transcripts | `build/logs/lldb-*.log` | Loader/kernel debugging records |
+| Kernel | build/kernel/kernel.release | Previously built; fresh CI build pending |
+| Userspace | build/userspace/bin/* | Previously built and host-smoke-tested |
+| HFS+ root image | build/rootfs.img | Previously built |
+| Mockfs payload | build/mockfs.img | Generated by rootfs build |
+| Loader | build/bootloader/BOOTX64.EFI | Previously built |
+| ESP image | build/image/esp.img | Previously assembled |
+| Serial log | build/logs/qemu-serial.log | Fresh QEMU run pending |
 
 ## Next actions
 
-1. Get an `IOPlatformExpert` implementation into the boot path
-   (`PDACPIPlatform` + `IOACPIFamily`).
-2. Boot the kernel past I/O Kit matching to `bsd_init`.
-3. Enable ramdisk loading in xnu-loader and pass `rd=md0`.
-4. Reach `cheater-init` and the Cheater shell.
-5. Record every result in `docs/TEST_RESULTS.md` and update this file.
+1. Run the clean macOS XNU build and verify patches 0007–0012 apply and compile.
+2. Inspect the new QEMU serial log for CheaterPlatformExpert: start().
+3. Fix the next observed panic or missing driver using a numbered, reproducible patch; do not skip ahead based on expected boot behavior.
+4. Verify bsd_init, mockfs root mount, cheater-init PID 1 and the shell prompt one milestone at a time.
+5. Update this document and docs/TEST_RESULTS.md from captured CI logs.
