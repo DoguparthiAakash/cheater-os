@@ -29,15 +29,3 @@ index f0d246a..f1d3583 100644
  			}
  			if (kheap == KHEAP_DATA_BUFFERS) {
  				kma_flags = (kma_flags_t) (kma_flags | KMA_DATA);
-diff --git a/makedefs/MakeInc.def b/makedefs/MakeInc.def
-index 5f16e91..1a2197f 100644
---- a/makedefs/MakeInc.def
-+++ b/makedefs/MakeInc.def
-@@ -308,7 +308,6 @@ CFLAGS_GEN = $(DEBUG_CFLAGS) -nostdinc \
- 	-fno-builtin \
- 	-fno-common \
- 	-ftrivial-auto-var-init=zero \
--	-enable-trivial-auto-var-init-zero-knowing-it-will-be-removed-from-clang \
- 	-fsigned-bitfields \
- 	-fmerge-all-constants \
- 	-fno-c++-static-destructors \
