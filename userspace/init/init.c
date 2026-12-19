@@ -40,6 +40,22 @@ int main(long argc, char **argv, char **envp)
 
     print(banner);
     print_pid("cheater-init: PID ");
+    print("cheater-init: starting /usr/bin/velocityd (Velocity desktop)\n");
+
+    /* Start the graphical desktop in the background before the serial shell.
+     * The compositor owns /dev/fb0 and /dev/input0; the serial shell stays
+     * available on /dev/console as a fallback. */
+    int desktop_pid = cheater_fork();
+    if (desktop_pid == 0) {
+        char *desk_argv[] = { "/usr/bin/velocityd", CHEATER_NULL };
+        cheater_execve(desk_argv[0], desk_argv, envp);
+        print("cheater-init: exec /usr/bin/velocityd failed\n");
+        cheater_exit(127);
+    }
+    if (desktop_pid < 0) {
+        print("cheater-init: unable to fork Velocity desktop; continuing\n");
+    }
+
     print("cheater-init: starting /bin/csh-cheater\n");
 
     for (;;) {

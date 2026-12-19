@@ -1,0 +1,40 @@
+#!/bin/bash
+# Build and render host-side previews of the Velocity desktop (not part of OS).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+OUT="$ROOT/build/preview"
+CC="${CC:-$(xcrun -find clang)}"
+mkdir -p "$OUT"
+
+if [ ! -f "$ROOT/build/assets/wallpaper.cri" ]; then
+    python3 "$ROOT/scripts/mkassets.py" --root "$ROOT" --out "$ROOT/build/assets" >/dev/null
+fi
+
+SRCS=(
+    "$ROOT/tools/velocity-preview/main.c"
+    "$ROOT/desktop/velocity/window.c"
+    "$ROOT/desktop/velocity/render.c"
+    "$ROOT/desktop/velocity/terminal.c"
+    "$ROOT/desktop/velocity/apps.c"
+    "$ROOT/desktop/velocity/format.c"
+    "$ROOT/graphics/renderer/cgfx.c"
+    "$ROOT/graphics/fonts/iso_font.c"
+)
+
+# The preview's <cheater/syscall.h> must be found before libcheater's.
+CFLAGS=(-O2 -Wall -Wextra -Wno-unused-parameter
+        -isysroot "$(xcrun --show-sdk-path)"
+        -I"$ROOT/tools/velocity-preview"
+        -I"$ROOT/desktop/velocity"
+        -I"$ROOT/libraries/libcheater/include"
+        -I"$ROOT/graphics/renderer"
+        -I"$ROOT/graphics/fonts")
+
+"$CC" "${CFLAGS[@]}" "${SRCS[@]}" -o "$OUT/velocity-preview"
+
+for sc in start terminal files settings about welcome start_dock; do
+    ( cd "$ROOT" && "$OUT/velocity-preview" "$sc" "$OUT/$sc.ppm" >/dev/null )
+    sips -s format png "$OUT/$sc.ppm" --out "$OUT/$sc.png" >/dev/null 2>&1
+    echo "  $OUT/$sc.png"
+done

@@ -13,6 +13,7 @@ typedef unsigned long      cheater_uintptr_t;
 typedef unsigned char      cheater_uint8_t;
 typedef unsigned short     cheater_uint16_t;
 typedef unsigned int       cheater_uint32_t;
+typedef int                cheater_int32_t;
 typedef unsigned long long cheater_uint64_t;
 typedef long               cheater_int64_t;
 

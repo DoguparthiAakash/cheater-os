@@ -36,6 +36,9 @@ help:
 	@echo "  kernel      build the XNU x86_64 kernel"
 	@echo "  bootloader  build the UEFI XNU loader (needs cmake + GNU-EFI)"
 	@echo "  userspace   build cheater-init, csh-cheater and utilities"
+	@echo "  drivers     verify the /dev/fb0 and /dev/input0 kernel driver"
+	@echo "  graphics    build the cgfx software renderer and bitmap font"
+	@echo "  desktop     build the Velocity desktop compositor and CRI assets"
 	@echo "  rootfs      stage the root filesystem and build its image"
 	@echo "  image       assemble an EFI system image for QEMU"
 	@echo "  run         boot the QEMU/OVMF image (needs QEMU)"
@@ -90,7 +93,7 @@ bootloader:
 userspace:
 	@bash scripts/build-userspace.sh
 
-rootfs:
+rootfs: userspace desktop
 	@bash scripts/build-rootfs.sh
 
 drivers:
@@ -116,8 +119,9 @@ test:
 
 clean:
 	@rm -rf $(BUILD)/kernel $(BUILD)/rootfs $(BUILD)/image $(BUILD)/userspace
+	@rm -rf $(BUILD)/graphics $(BUILD)/assets $(BUILD)/preview
 	@rm -f $(LOGS)/*.log
-	@echo "Removed generated kernel, rootfs, userspace and image outputs."
+	@echo "Removed generated kernel, rootfs, userspace, graphics and image outputs."
 
 distclean: clean
 	@rm -rf $(BUILD)/sdk-real $(BUILD)/toolchain

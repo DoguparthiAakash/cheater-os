@@ -480,7 +480,128 @@ All host tests passed.
 | PID 1 `cheater-init` | **PASS** | `cheater-init: PID 1` |
 | `csh-cheater` prompt and commands | **PASS** | prompt, `uname`, `ls`, `cat`, `cheaterfetch`, `echo`, `pwd`, `help`, `exit` |
 | HFS+ root, real kexts, SMP, ACPI | Not implemented | `docs/KNOWN_ISSUES.md` |
-| Graphics, Velocity, networking | Not implemented | design only |
+| Graphics + Velocity desktop | **PASS** | `build/logs/gui-*.png`, `build/logs/qemu-gui-serial.log` (see 2026-12-19 sections) |
+| Networking | Not implemented | `docs/KNOWN_ISSUES.md` |
 
 The boot evidence is from QEMU/OVMF running the real built XNU kernel with a
 real static Mach-O userspace on a CheaterFS archive, not a mock or simulation.
+
+## 2026-12-19 — Framebuffer, Cheater Graphics and Velocity desktop
+
+Environment unchanged: macOS 15.8.3 x86_64, Apple clang 17.0.0, QEMU 11.1.4,
+OVMF/EDK2, `-m 2048 -smp 1 -cpu Haswell`. The real `xnu-8020.140.41` kernel now
+includes kernel patch 0019 (built-in `/dev/fb0` + `/dev/input0`) and boots the
+user-built Velocity compositor in userspace before the serial shell.
+
+### Build
+
+```sh
+make kernel      # XNU 8020.140.41 + patches 0001-0019 -> build/kernel/kernel.release
+make userspace   # crt0 + runtime + cheater-init, csh-cheater, cheaterfetch
+make graphics    # build/graphics/cgfx.o, iso_font.o
+make desktop     # scripts/mkassets.py + 6 Velocity modules -> velocityd (79 KB)
+make rootfs      # stage /usr/bin/velocityd + /usr/share/velocity/*.cri
+make bootloader
+make image       # build/image/esp.img (128 MB FAT16; mockfs.img as ramdisk.img)
+```
+
+Serial markers captured in `build/logs/qemu-gui-serial.log`:
+
+```
+BSD root: md0, major 1, minor 0
+cheaterfb: /dev/fb0 1280x800 stride 5120 depth 32 at 0x<ptr> (phys 0x80000000)
+cheaterinput: /dev/input0 PS/2 ready
+cheater-init: PID 1
+cheater-init: starting /usr/bin/velocityd (Velocity desktop)
+cheater-init: starting /bin/csh-cheater
+cheater:/$ velocityd: Velocity desktop ready (1280x800 XRGB, /dev/fb0 + /dev/input0)
+```
+
+### Host tests
+
+```sh
+make test
+```
+
+Result: **PASS** (exit 0). Checks: `cheater-init`, `csh-cheater`,
+`cheaterfetch` and `velocityd` are Mach-O x86_64 executables; CRI assets have
+valid headers, sizes and expected wallpaper/logo dimensions;
+`kernel/patches/0019-...` is applied (`cheater_gfx.c` present); shell
+built-ins `echo`/`uname`, `cat /etc/hosts`, `cheaterfetch` banner; CheaterFS
+archive format; the packed root archive contains `velocityd` and all CRI
+assets; the optional host preview `tools/velocity-preview/render.sh` renders
+its layout scenarios.
+
+### End-to-end QEMU GUI smoke test
+
+```sh
+python3 scripts/gui-smoke.py
+```
+
+Result: **PASS** — `GUI smoke test passed: 21 screenshots in build/logs/`,
+with boot + desktop ready in **31.2 s** under TCG. Full output is saved in
+`build/logs/gui-smoke.log`; screenshots are `build/logs/gui-01-startup.png`
+through `build/logs/gui-21-terminal-exit.png`. The test boots
+`build/image/esp.img` with a private `/tmp` copy of `OVMF_VARS.fd` and a QEMU
+monitor Unix socket, sends real PS/2 keyboard/mouse events, requests
+`screendump`s and checks pixels/region hashes plus the serial log.
+
+Verified checks (41 `[ok]` lines):
+
+1. Startup: focused Terminal title bar at (800,101); wallpaper presented to
+   `/dev/fb0`.
+2. Terminal: `help` repaints the window region; then `ls /`,
+   `cat /etc/cheater-release`, `cheaterfetch`, `date`,
+   `echo hello velocity` and an unknown command all execute against real
+   syscalls/CheaterFS and update the screen.
+3. Dock: hovering Files draws its tooltip; clicking Files opens the window
+   with the real root directory entries.
+4. Files: clicking sidebar `System` lists `/etc` and updates the item count;
+   selecting `cheater-release` shows its real byte size in the status bar.
+5. Window manager: dragging the Files title bar from (350,170) to (630,320)
+   moves the window; the old title bar location is vacated.
+6. Yellow button minimizes Terminal; the Terminal dock icon restores and
+   focuses it.
+7. Green button maximizes Terminal across the screen above the dock; pressing
+   it again restores the original bounds and focus.
+8. Settings (from dock): opens centred; Dim wallpaper darkens the desktop
+   region (average brightness 26.1 -> 18.8); 24-hour clock toggle reformats
+   the top-bar clock; Desktop icons toggle removes the shortcuts, leaves the
+   top-bar branding identical, and re-enables the shortcuts pixel-exactly.
+9. Desktop `Cheater OS` icon opens the focused About window; red button
+   closes it; Welcome's `About Cheater OS` button opens it again; dock About
+   hover draws a tooltip and clicking opens About.
+10. Terminal `clear` then `exit` closes the Terminal window and returns focus
+    to the About window.
+11. Serial log contains no `Kernel panic`, `panic(cpu`, exception-delivery
+    failure, or `velocityd` error.
+
+### Observed rendering/input behaviour
+
+- During bring-up, rendering the full 1280x800 frame in the unoptimized cgfx
+  took roughly 0.7-1.2 s under TCG, during which PS/2 input overflowed or was
+  lost. After optimizing cgfx (exact `div255` blend, row-span rounded fills,
+  single-pass ring drop shadows, 64-bit wallpaper copy) and draining all
+  queued input events before one repaint, instrumented warm frames measured
+  about 42-69 ms render + 9-16 ms present; the first frame remains about
+  0.56 s while TCG warms up. The desktop is responsive but roughly 12-20 fps
+  during input-driven repaints, below the 60 fps target.
+- Because the polled i8042 path can drop bytes on overflow and QEMU splits
+  large relative moves, `scripts/gui-smoke.py` uses closed-loop pointer
+  movement (steps of at most 48 px, confirming the `0xFAF8F4` cursor pixel at
+  the expected position and re-sending any remainder). A 630 px move takes
+  roughly 2.2 s under TCG.
+- A Darwin syscall ABI issue was found and fixed in userspace during desktop
+  bring-up: XNU's `unix_syscall64` writes `rdx` on return, so `libcheater`'s
+  inline `cheater_syscall6` now loads the third argument into `rdx` inside
+  the assembly and clobbers `rdx` instead of holding a live pointer there.
+
+### Limitations confirmed by this run
+
+- Single-process compositor; no client protocol, damage rectangles or double
+  buffering; CRI1 assets are uncompressed; only 8x16 bitmap text; Settings
+  are per-boot; Files is read-only; the terminal is an in-process command
+  interpreter, not `csh-cheater`.
+- No HFS+ root, corecrypto/pthread/ACPI/storage kexts, SMP or networking.
+- `/dev/fb0` and `/dev/input0` are mode 0666 bring-up devices. See
+  `docs/KNOWN_ISSUES.md` items 24-29.

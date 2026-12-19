@@ -41,6 +41,7 @@
 #define CHEATER_SYS_readlink         58
 #define CHEATER_SYS_execve           59
 #define CHEATER_SYS_dup2             90
+#define CHEATER_SYS_fcntl            92
 #define CHEATER_SYS_fsync            95
 #define CHEATER_SYS_gettimeofday     116
 #define CHEATER_SYS_rename           128
@@ -75,7 +76,18 @@
 #define CHEATER_SEEK_CUR 1
 #define CHEATER_SEEK_END 2
 
+#define CHEATER_F_GETFL 3
+#define CHEATER_F_SETFL 4
+#define CHEATER_O_NONBLOCK 0x0004
+
 #define CHEATER_WNOHANG 1
+
+/* XNU's 64-bit struct timeval is 16 bytes: time_t + suseconds_t + padding. */
+struct cheater_timeval {
+    long tv_sec;
+    int  tv_usec;
+    int  tv_pad;
+};
 
 #define CHEATER_DT_UNKNOWN 0
 #define CHEATER_DT_FIFO    1
@@ -104,11 +116,17 @@ static inline long cheater_syscall6(long n, long a, long b, long c,
     register long r9  __asm__("r9")  = f;
     long ret;
     unsigned long err;
-    __asm__ volatile("syscall\n\tsetc %b1"
+    /*
+     * XNU's syscall return path uses rdx as the second return register
+     * (unix_syscall64 writes regs->rdx, usually zero, on success), so rdx
+     * is clobbered across the syscall.  Move the third argument into rdx
+     * inside the asm so the compiler never keeps a live value there.
+     */
+    __asm__ volatile("movq %5, %%rdx\n\tsyscall\n\tsetc %b1"
                      : "=a"(ret), "=r"(err)
                      : "a"(CHEATER_BSD_SYSCALL(n)), "D"(a), "S"(b),
-                       "d"(c), "r"(r10), "r"(r8), "r"(r9)
-                     : "rcx", "r11", "memory");
+                       "r"(c), "r"(r10), "r"(r8), "r"(r9)
+                     : "rdx", "rcx", "r11", "memory");
     return (err & 0xff) ? -ret : ret;
 }
 
@@ -173,6 +191,14 @@ static inline int cheater_wait4(int pid, int *status, int options, void *rusage)
 { return (int)cheater_syscall4(CHEATER_SYS_wait4, pid, (long)status, options, (long)rusage); }
 static inline int cheater_dup2(int from, int to)
 { return (int)cheater_syscall2(CHEATER_SYS_dup2, from, to); }
+static inline int cheater_dup(int fd)
+{ return (int)cheater_syscall1(CHEATER_SYS_dup, fd); }
+static inline int cheater_ioctl(int fd, unsigned long req, void *arg)
+{ return (int)cheater_syscall3(CHEATER_SYS_ioctl, fd, (long)req, (long)arg); }
+static inline int cheater_fcntl(int fd, int cmd, long arg)
+{ return (int)cheater_syscall3(CHEATER_SYS_fcntl, fd, cmd, arg); }
+static inline int cheater_gettimeofday(struct cheater_timeval *tv, void *tz)
+{ return (int)cheater_syscall2(CHEATER_SYS_gettimeofday, (long)tv, (long)tz); }
 static inline int cheater_pipe(int fds[2])
 { return (int)cheater_syscall1(CHEATER_SYS_pipe, (long)fds); }
 static inline int cheater_kill(int pid, int sig)

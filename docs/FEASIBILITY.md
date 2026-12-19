@@ -111,11 +111,18 @@ child PID in `rax` to both processes and signals the child via `rdx=1` (as
 ## Graphics and desktop feasibility
 
 Apple's WindowServer, CoreAnimation and Metal are not open source and are not
-used. Cheater OS will provide its own software-rendered graphics stack and
-compositor (Velocity) in userspace. That is a large project, but it is
-independent of the kernel boot milestone and does not require proprietary
-frameworks. The current repository contains branding and the desktop
-specification; no compositor is claimed to exist yet.
+used. Cheater OS provides its own software-rendered graphics stack (cgfx) and
+compositor (Velocity) in userspace. This was treated as independent of the
+kernel boot milestone and does not require proprietary frameworks; it is now
+implemented and verified in QEMU. A built-in kernel driver (patch 0019)
+exposes the UEFI GOP linear framebuffer as `/dev/fb0` and polled i8042 PS/2
+keyboard/mouse events as `/dev/input0`; `velocityd` renders a 1280x800 desktop
+with a top bar, dock, desktop icons, cursor, window management and five
+in-process apps. `python3 scripts/gui-smoke.py` drives real keyboard/mouse
+input and verifies 21 framebuffer screenshots in QEMU/OVMF. Performance under
+QEMU TCG is about 42-69 ms render + 9-16 ms presentation per warm full frame
+(roughly 12-20 fps during input repaints), not 60 fps; there is no GPU backend,
+damage tracking, double buffering or separate-client protocol yet.
 
 ## Security model
 
@@ -133,5 +140,9 @@ for the first releases. The project documents its actual security posture in
   `cheater-init` as PID 1, and runs the `csh-cheater` shell with real file
   access (`build/logs/qemu-boot26.out`).
 - A real ACPI platform expert, loadable kexts (corecrypto, pthread, storage,
-  HFS+), SMP and graphics remain future work and are honestly listed as such.
-- Host tests pass (`make test`), including a CheaterFS archive-format test.
+  HFS+) and SMP remain future work and are honestly listed as such.
+- Graphics and desktop are implemented in userspace: kernel `/dev/fb0` and
+  `/dev/input0`, cgfx software renderer, and the Velocity compositor; the QEMU
+  GUI smoke test passes 21 screenshots (`build/logs/gui-*.png`).
+- Host tests pass (`make test`), including CRI assets, patch 0019, the
+  CheaterFS archive-format test, desktop archive contents and host preview.

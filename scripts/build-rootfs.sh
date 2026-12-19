@@ -8,17 +8,34 @@ STAGE="$ROOT/build/rootfs"
 IMG="$ROOT/build/rootfs.img"
 SIZE="${ROOTFS_SIZE:-64m}"
 
+ASSETS="$ROOT/build/assets"
+
 if [ ! -x "$BIN/cheater-init" ]; then
     echo "error: userspace not built (run: make userspace)" >&2
     exit 1
 fi
+if [ ! -x "$BIN/velocityd" ]; then
+    echo "error: Velocity desktop not built (run: make desktop)" >&2
+    exit 1
+fi
+for asset in wallpaper.cri logo.cri logo-220.cri logo-86.cri; do
+    if [ ! -f "$ASSETS/$asset" ]; then
+        echo "error: desktop asset $ASSETS/$asset missing (run: make desktop)" >&2
+        exit 1
+    fi
+done
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE"/{sbin,bin,usr/bin,etc,dev,tmp,var,root,proc,system}
+mkdir -p "$STAGE/usr/share/velocity"
 
 install -m 0755 "$BIN/cheater-init"  "$STAGE/sbin/cheater-init"
 install -m 0755 "$BIN/csh-cheater"   "$STAGE/bin/csh-cheater"
 install -m 0755 "$BIN/cheaterfetch"  "$STAGE/usr/bin/cheaterfetch"
+install -m 0755 "$BIN/velocityd"     "$STAGE/usr/bin/velocityd"
+for asset in wallpaper.cri logo.cri logo-220.cri logo-86.cri; do
+    install -m 0644 "$ASSETS/$asset"  "$STAGE/usr/share/velocity/$asset"
+done
 
 # XNU's bsd_init looks for /sbin/launchd.  For the first userspace generation
 # cheater-init takes that role directly; it is deliberately launchd-adjacent
@@ -57,8 +74,9 @@ find "$STAGE" -type f -o -type l | sed "s|$STAGE|  |"
 
 # mockfs bring-up ramdisk: pack the staged root into a read-only CheaterFS
 # archive.  XNU's extended mockfs parses this archive at mountroot time and
-# exposes /sbin/launchd, /bin/csh-cheater, /usr/bin/cheaterfetch, /etc/* and
-# the directory hierarchy (with /dev provided by the built-in devfs mountpoint).
+# exposes /sbin/launchd, /bin/csh-cheater, /usr/bin/cheaterfetch,
+# /usr/bin/velocityd, /usr/share/velocity/*, /etc/* and the directory
+# hierarchy (with /dev provided by the built-in devfs mountpoint).
 MOCKFS_IMG="$ROOT/build/mockfs.img"
 python3 "$ROOT/scripts/mkcheaterfs.py" "$STAGE" "$MOCKFS_IMG"
 

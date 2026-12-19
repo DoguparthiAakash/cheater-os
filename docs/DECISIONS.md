@@ -207,3 +207,101 @@ wrappers hide this. Boot 22–24 showed that a wrapper returning raw `rax` made
 the child take the parent path, producing restart loops and `proc: table is
 full`. Boot 25/26 confirmed the conversion works for `cheater-init` and the
 shell.
+
+## D-017 — Built-in framebuffer and PS/2 device (kernel patch 0019)
+
+**Decision:** Publish the UEFI GOP linear framebuffer as `/dev/fb0` and polled
+i8042 keyboard/mouse events as `/dev/input0` from built-in kernel C
+(`bsd/dev/cheater/cheater_gfx.c`, initialized from `bsd_init()` after devfs
+mount) rather than waiting for loadable display/input kexts.
+
+**Why:** The kernel still has no kext-loading stack (no corecrypto, pthread,
+ACPI or storage kexts). Without a display and input path the desktop could
+not be brought up or tested in QEMU at all. A small char-device driver keeps
+Velocity independent of proprietary frameworks and exercises real XNU syscalls
+(`read`/`write`/`ioctl`) end to end.
+
+**Consequence:** `/dev/fb0` and `/dev/input0` are bring-up character devices,
+not I/O Kit kexts; they do no mode setting, EDID, hotplug or interrupt-driven
+input and are created mode 0666. The ABI is mirrored in
+`libraries/libcheater/include/cheater/{fb,input}.h`. A real display/input kext
+stack remains future work.
+
+## D-018 — cgfx software renderer, 8x16 bitmap font and CRI1 assets
+
+**Decision:** Render the desktop entirely on the CPU with the independent
+`graphics/renderer/cgfx` library and the bundled `iso_font` 8x16 glyphs.
+Package the branding images as uncompressed `CRI1` files generated at build
+time by `scripts/mkassets.py` from `assets/branding/leaping-cheater-jaguar.png`.
+
+**Why:** The desktop must not depend on CoreGraphics, Metal, WindowServer or
+any proprietary rasterizer, and the first image must be reproducible from
+repository sources with the host toolchain alone. An uncompressed container
+keeps loading trivial and auditable while the kernel has no compressed image
+or disk stack.
+
+**Consequence:** Assets total about 4.35 MB and are loaded fully into memory.
+Text is limited to integer-scaled 8x16 bitmap glyphs with no anti-aliasing;
+the Inter/JetBrains Mono assets are not used yet. cgfx blend and fill routines
+were optimized after early full-frame repaints took over a second under QEMU
+TCG (exact div255 blending, row-span rounded fills, single-pass ring shadows).
+
+## D-019 — Treat `rdx` as clobbered in the libcheater syscall wrapper
+
+**Decision:** `cheater_syscall6` loads the third syscall argument into `rdx`
+inside its inline assembly (`movq %5, %%rdx; syscall; setc %b1`) and declares
+`rdx` as a clobber, instead of keeping a C operand live in `rdx` across the
+instruction. `cheater_fork()` keeps its explicit `rdx` in/out handling for
+the Darwin child flag.
+
+**Why:** XNU's `unix_syscall64` writes `regs->rdx` on every BSD syscall return
+(normally 0). During desktop bring-up a live pointer held in `rdx` across an
+`ioctl` was zeroed by the previous syscall's return and the following access
+crashed PID 2 with `EXC_CORPSE_NOTIFY`. The new sequence was verified over
+repeated GUI smoke boots covering `open`, `read`, `write`, `ioctl`, `fork` and
+`execve`.
+
+**Consequence:** No kernel patch was needed for this ABI detail, but any new
+inline syscall wrapper in Cheater userspace must respect both the `rdx` return
+write and the child-flag convention.
+
+## D-020 — Single-process Velocity compositor with full-frame repaint
+
+**Decision:** Ship Velocity 0.1 (`velocityd`) as one static Mach-O process
+containing the window manager, renderer loop and in-process Welcome, Terminal,
+Files, Settings and About modules. Each dirty state drains all queued PS/2
+events, repaints the full 1280x800 frame into a static buffer and writes the
+whole frame to `/dev/fb0`.
+
+**Why:** A real desktop on XNU needed to exist and be testable before a
+client/server compositor protocol could be designed. A single process avoids
+an IPC/surface protocol, shared memory and a libc while the userspace is still
+minimal, and the full-frame ring write exercises the framebuffer device
+directly.
+
+**Consequence:** There is no client protocol, per-app process isolation or
+window-server security; terminal `exit` closes an in-process window, not
+`csh-cheater`. Full-frame CPU repaint measured about 42-69 ms render + 9-16 ms
+present per warm frame under QEMU TCG (roughly 12-20 fps during input
+repaints), short of the 60 fps target. Damage rectangles, double buffering,
+separate clients and non-TCG performance validation are tracked in
+`docs/ROADMAP.md` and `docs/KNOWN_ISSUES.md`.
+
+## D-021 — Closed-loop PS/2 mouse stepping in the GUI smoke test
+
+**Decision:** `scripts/gui-smoke.py` drives the QEMU monitor and moves the
+mouse in steps of at most 48 px, waiting for the framebuffer cursor pixel
+(`0xFAF8F4` arrow tip) to confirm each step and resending any remaining delta.
+
+**Why:** The polled i8042 path can drop bytes or set overflow flags while the
+compositor is busy, and QEMU's PS/2 model splits or scales large relative
+moves. Open-loop assumptions about how far a monitor `mouse_move` travels
+produced flaky pointer positions. Draining all queued events per frame and
+optimizing cgfx made repaints fast enough for closed-loop stepping to be
+reliable.
+
+**Consequence:** The GUI test is deterministic in its pointer targeting and
+proves input reaches userspace and changes the display, at the cost of roughly
+2.2 s for a 630 px move under TCG. It is a test workaround, not a claim that
+the PS/2 path is lossless; a real interrupt-driven input stack remains future
+work.

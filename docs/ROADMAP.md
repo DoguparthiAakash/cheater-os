@@ -35,13 +35,21 @@ when its evidence is recorded in `docs/TEST_RESULTS.md`.
 - [ ] Real ACPI platform expert and loadable kexts (corecrypto, pthread,
   storage, HFS+) to retire the bring-up patches
 
-## Phase 3 — Graphics
+## Phase 3 — Graphics (first desktop delivered; hardening ongoing)
 
-- [ ] Framebuffer driver for QEMU
-- [ ] Cheater Graphics software renderer
-- [ ] Velocity compositor with one window
-- [ ] `velocity-terminal` running `csh-cheater`
-- [ ] Dock, top bar, settings
+- [x] Framebuffer driver for QEMU (`/dev/fb0`, patch 0019, built-in bring-up
+  character device with `FB_GET_INFO`/`FB_CLEAR` ioctls)
+- [x] Cheater Graphics software renderer (`graphics/renderer/cgfx.c`)
+- [x] Velocity compositor with windows (`velocityd`: Welcome, Terminal, Files,
+  Settings, About; focus, drag, minimize, maximize, close)
+- [~] `velocity-terminal` running `csh-cheater` — the built-in terminal is an
+  in-process line command interpreter using real syscalls, not `csh-cheater`
+  in a PTY
+- [x] Dock, top bar, desktop icons, live settings toggles
+- [ ] Damage rectangles, double buffering, 60 fps validation on non-TCG
+  hardware
+- [ ] Separate application processes and compositor client protocol
+- [ ] Vector fonts / anti-aliasing, additional drivers (network, storage)
 
 ## Phase 4 — Applications and SDK
 

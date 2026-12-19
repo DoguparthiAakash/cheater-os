@@ -67,8 +67,17 @@ minimal. The initial mitigations are inherited from XNU 8020 and the build:
 
 The first userspace has no dynamic linker, no environment sanitization layer
 and no privilege separation beyond UID/GID. It is a root shell on a serial
-console, not a multi-user system. There is no login, authentication or access
-control. Do not expose it to untrusted networks or pass-through host devices.
+console plus a root desktop process, not a multi-user system. There is no
+login, authentication or access control. Do not expose it to untrusted
+networks or pass-through host devices.
+
+The kernel patch 0019 device nodes `/dev/fb0` and `/dev/input0` are created
+with mode `0666`: any process in this single-user system can read or overwrite
+the framebuffer and can inject keyboard/mouse events. There is no window-system
+security, input focus isolation or per-client surface permission model because
+Velocity is currently one in-process compositor with no client protocol. The
+smoke test's QEMU monitor socket is a local development tool and is removed on
+exit; it is not a production interface.
 
 ## Reporting
 

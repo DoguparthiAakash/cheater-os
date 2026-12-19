@@ -98,12 +98,34 @@ with `QEMU_CPU`.
 | Root mount | `Added memory device md0/rmd0 ...`, `BSD root: md0, major 1, minor 0` |
 | PID 1 | `load_init_program: attempting to load /sbin/launchd`, `cheater-init: PID 1` |
 | Shell | `Cheater Shell 0.1.0` banner and `cheater:/$` prompt; `uname`, `ls`, `cat`, `cheaterfetch` produce real output |
+| Framebuffer/input | `cheaterfb: /dev/fb0 1280x800 stride 5120 depth 32`, `cheaterinput: /dev/input0 PS/2 ready` |
+| Velocity desktop | `velocityd: Velocity desktop ready (1280x800 XRGB, /dev/fb0 + /dev/input0)`; `build/logs/gui-*.png` screenshots; full GUI smoke 21/21 checks pass |
 
 Each row is true only because the corresponding serial output was captured in
 `docs/TEST_RESULTS.md`. The real XNU kernel boots under QEMU/OVMF into the
 Cheater shell on a multi-file CheaterFS archive.
 
 ## Boot arguments
+
+After root mount, `cheater-init` starts `/usr/bin/velocityd` (which uses
+`/dev/fb0` and `/dev/input0`) in the background and then starts the serial
+`csh-cheater` shell. The desktop's startup evidence is:
+
+```
+cheaterfb: /dev/fb0 1280x800 stride 5120 depth 32 at ...
+cheaterinput: /dev/input0 PS/2 ready
+cheater-init: PID 1
+cheater-init: starting /usr/bin/velocityd (Velocity desktop)
+cheater-init: starting /bin/csh-cheater
+velocityd: Velocity desktop ready (1280x800 XRGB, /dev/fb0 + /dev/input0)
+```
+
+The automated GUI smoke test (`python3 scripts/gui-smoke.py`) boots the same
+`build/image/esp.img` with a temporary copy of `OVMF_VARS.fd` in `/tmp` and a
+monitor socket (`/tmp/cheater-velocity-mon.sock`) to send PS/2 keyboard/mouse
+events and request `screendump` PPM captures. It saves PNGs in
+`build/logs/gui-*.png` and serial output to `build/logs/qemu-gui-serial.log`.
+No host disk or host EFI variable store is modified.
 
 `\EFI\BOOT\boot-args.txt` supplies `-v debug=0x8 keepsyms=1 serial=3`; when a
 ramdisk is found the loader appends `rd=md0` unless an `rd=` argument is

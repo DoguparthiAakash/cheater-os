@@ -20,6 +20,8 @@ make toolchain
 make configure
 make kernel
 make userspace
+make graphics
+make desktop
 make rootfs
 make bootloader
 make image
@@ -31,8 +33,10 @@ Artifacts:
 | Path | Meaning |
 |---|---|
 | `build/kernel/kernel.release` | XNU Mach-O kernel |
-| `build/userspace/bin/` | `cheater-init`, `csh-cheater`, `cheaterfetch` |
-| `build/rootfs/` | staged root filesystem |
+| `build/userspace/bin/` | `cheater-init`, `csh-cheater`, `cheaterfetch`, `velocityd` |
+| `build/graphics/` | `cgfx.o`, `iso_font.o` |
+| `build/assets/` | generated CRI1 assets (`wallpaper`, `logo`, `logo-220`, `logo-86`) |
+| `build/rootfs/` | staged root filesystem (includes `/usr/bin/velocityd` and `/usr/share/velocity/*.cri`) |
 | `build/mockfs.img` | CheaterFS archive packed from the staged root (mockfs root, copied to the ESP as `ramdisk.img`) |
 | `build/rootfs.img` | raw HFS+ root image (built for the future HFS+ path; not booted yet) |
 | `build/bootloader/BOOTX64.EFI` | UEFI loader |
@@ -50,9 +54,9 @@ Artifacts:
 | `bootloader` | Build the GNU-EFI XNU loader |
 | `userspace` | Build static Mach-O programs |
 | `rootfs` | Stage and format the root filesystem |
-| `drivers` | Build Cheater I/O Kit drivers |
-| `graphics` | Build the Cheater Graphics renderer |
-| `desktop` | Build Velocity Desktop |
+| `drivers` | Verify the built-in framebuffer/input driver (kernel patch 0019) |
+| `graphics` | Build the Cheater Graphics renderer and 8x16 font |
+| `desktop` | Build the Velocity desktop binary and CRI assets |
 | `image` | Assemble the UEFI ESP image |
 | `run` | Boot the image in QEMU |
 | `debug` | Boot with a GDB stub |
@@ -146,6 +150,13 @@ The full log is written to `build/logs/xnu-8020-build.log`.
    `blockmap`/`pagein`. This absorbs the earlier patches numbered 0013 and
    0016; those numbers are retired and not reused.
 
+17. `0019-xnu-8020-cheater-fb-and-ps2-devices.patch` — adds the built-in
+    `bsd/dev/cheater/cheater_gfx.c` device driver and calls
+    `cheater_gfx_init()` from `bsd_init()` after the devfs mount. It publishes
+    `/dev/fb0` (linear 32-bit XRGB framebuffer from the loader's `vinfo`, with
+    `FB_GET_INFO`/`FB_CLEAR` ioctls and ring-modulo 256 KB writes) and
+    `/dev/input0` (polled i8042 PS/2 keyboard/mouse 16-byte events).
+
 The script is idempotent. A fresh `make fetch --force` followed by `make
 configure` reproduces the tree.
 
@@ -189,10 +200,39 @@ Loader changes are kept as patches in `boot/patches/`, applied by
 - `0002-xnu-loader-relink-when-objects-change.patch` — makes `BOOTX64.EFI`
   depend on the loader objects themselves so source edits trigger a relink.
 
+## Graphics and desktop build
+
+```sh
+make graphics   # build/graphics/cgfx.o and iso_font.o
+make desktop    # CRI assets + build/userspace/bin/velocityd
+```
+
+`scripts/build-graphics.sh` compiles `graphics/renderer/cgfx.c` and
+`graphics/fonts/iso_font.c` with clang
+(`-target x86_64-apple-macos11 -nostdlib -ffreestanding ... -O2`) into
+`build/graphics/`. `scripts/build-desktop.sh` first rebuilds the graphics
+objects if any source/header is newer, runs `scripts/mkassets.py` to generate
+`build/assets/*.cri` from the branding sources, compiles the six Velocity
+modules and links them with `crt0.o`, `runtime.o`, `cgfx.o` and `iso_font.o`
+using `ld -arch x86_64 -platform_version macos 11.0 11.0 -static -e _start`.
+`make image` depends on `rootfs`, which depends on `userspace` and `desktop`,
+so the desktop and assets are packed into `build/mockfs.img` -> ESP
+`ramdisk.img` automatically.
+
+`scripts/gui-smoke.py` is the automated QEMU GUI test (requires `make image`
+and QEMU/OVMF plus the QEMU monitor). It boots a private copy of the variable
+store, drives PS/2 input via the monitor, verifies pixels from screendumps and
+writes `build/logs/gui-*.png` and `build/logs/qemu-gui-serial.log`.
+
+`tools/velocity-preview/render.sh` is an optional host-only preview (not part
+of the OS image) that links the desktop modules against a small shim and
+renders PPM/PNG states for layout iteration. `make test` runs it and checks its
+output.
+
 ## Cleaning
 
-`make clean` removes kernel, userspace, rootfs and image outputs but keeps the
-shadow SDK and toolchain. `make distclean` also removes those. Upstream
+`make clean` removes kernel, userspace, rootfs, graphics, assets, preview and
+image outputs but keeps the shadow SDK and toolchain. `make distclean` also removes those. Upstream
 checkouts are kept; delete `upstream/` manually if a completely fresh fetch is
 wanted.
 
@@ -208,9 +248,10 @@ wanted.
 
 ## Root filesystem
 
-`make rootfs` stages the userspace and root layout under `build/rootfs/` and
-runs `scripts/mkcheaterfs.py` to pack it into `build/mockfs.img`, a read-only
-CheaterFS archive. `make image` copies that archive to the ESP as
+`make rootfs` stages the userspace, `/usr/bin/velocityd`, the four
+`/usr/share/velocity/*.cri` assets and the root layout under `build/rootfs/`
+and runs `scripts/mkcheaterfs.py` to pack it into `build/mockfs.img`, a
+read-only CheaterFS archive. `make image` copies that archive to the ESP as
 `ramdisk.img`. When booting, XNU's extended mockfs (patch 0018) parses the
 archive at mountroot; the top-level `/dev` directory is skipped by the packer
 because devfs mounts over mockfs's built-in `/dev` node, and symlinks are
@@ -228,6 +269,7 @@ default. XNU starts secondary CPUs from the platform expert's ACPI driver;
 `CheaterPlatformExpert` is a bring-up stub and does not bring APs up, so
 `ml_wait_max_cpus()` would wait forever with SMP > 1. Set `QEMU_SMP=<n>` to
 override once AP startup exists. The default CPU is `Haswell`; `QEMU_CPU`
-overrides it. The validated boot log is `build/logs/qemu-boot26.out`, which
-reaches the `csh-cheater` prompt and runs `uname`, `ls`, `cat`,
-`cheaterfetch` and other commands.
+overrides it. The validated serial boot log is `build/logs/qemu-boot26.out`;
+the validated graphical boot is `build/logs/qemu-gui-serial.log` with
+screenshots `build/logs/gui-01-startup.png` through
+`gui-21-terminal-exit.png`, produced by `python3 scripts/gui-smoke.py`.

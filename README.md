@@ -31,18 +31,24 @@ only after a command has actually been run. See `docs/PROGRESS.md`,
 | Branding assets | Implemented; canonical leaping-jaguar logo installed |
 | iig compatibility tool | Built from PureDarwin iig-tools |
 | `libfirehose_kernel.a` | Built from Apple libdispatch source |
-| Userspace / PID 1 / shell | Built as static Mach-O; running under Cheater in QEMU (boot 26) |
+| Userspace / PID 1 / shell | Built as static Mach-O; running under Cheater in QEMU (boot 26; GUI smoke boot) |
 | UEFI bootloader | **Built** — `build/bootloader/BOOTX64.EFI` (PE32+ EFI) |
 | EFI system image | **Built** — `build/image/esp.img` (128 MB FAT16) |
-| QEMU boot | **PASS** — real XNU mounts a multi-file CheaterFS ramdisk via mockfs, runs `cheater-init` (PID 1) and `csh-cheater`; `uname`, `ls`, `cat /etc/cheater-release`, `cheaterfetch`, `echo`, `pwd`, `help`, `exit` verified |
-| Host tests | **PASS** — `make test` (binaries, shell built-ins, `cheaterfetch`, CheaterFS archive format) |
+| QEMU boot | **PASS** — real XNU mounts a multi-file CheaterFS ramdisk via mockfs, runs `cheater-init` (PID 1), `velocityd` and `csh-cheater`; `uname`, `ls`, `cat /etc/cheater-release`, `cheaterfetch`, `echo`, `pwd`, `help`, `exit` verified |
+| Display + input driver | **Built in kernel** (patch 0019) — `/dev/fb0` 1280x800 32-bit XRGB framebuffer and `/dev/input0` polled PS/2 keyboard/mouse |
+| Cheater Graphics + Velocity | **PASS in QEMU** — `velocityd` compositor with Welcome, Terminal, Files, Settings and About windows; dock, top bar, desktop icons, dragging, minimize/maximize, live toggles |
+| QEMU GUI smoke test | **PASS** — `python3 scripts/gui-smoke.py`, 21 screenshots in `build/logs/gui-*.png`, serial log `build/logs/qemu-gui-serial.log` |
+| Host tests | **PASS** — `make test` (Mach-O binaries, CRI assets, patch 0019, shell built-ins, `cheaterfetch`, CheaterFS archive, desktop archive contents, host preview) |
 
-See `build/logs/qemu-boot26.out` and `docs/TEST_RESULTS.md` for the verified
-serial session. The root is currently a read-only CheaterFS archive parsed by
-extended mockfs; HFS+, real kexts (corecrypto/pthread/ACPI/storage), SMP and
-graphics are not implemented yet and are tracked in `docs/KNOWN_ISSUES.md`.
-Nothing in this repository claims a feature works unless a log in
-`docs/TEST_RESULTS.md` says so.
+See `build/logs/qemu-boot26.out`, `build/logs/qemu-gui-serial.log`,
+`build/logs/gui-*.png` and `docs/TEST_RESULTS.md` for the verified sessions.
+The root is currently a read-only CheaterFS archive parsed by extended mockfs;
+HFS+, real kexts (corecrypto/pthread/ACPI/storage) and SMP are not implemented
+yet. The desktop is a first-generation single-process compositor with
+full-frame software rendering, no client protocol and polled PS/2 input;
+current limitations are tracked in `docs/KNOWN_ISSUES.md`. Nothing in this
+repository claims a feature works unless a log in `docs/TEST_RESULTS.md` says
+so.
 
 ## Why XNU 8020?
 
@@ -83,12 +89,20 @@ make fetch        # clone only the pinned sources that are needed
 make toolchain    # build iig and prepare the compatibility SDK
 make kernel       # build the XNU kernel (incremental)
 make userspace    # build static Mach-O init, shell and cheaterfetch
+make graphics     # build cgfx software renderer and bitmap font
+make desktop      # build velocityd and generate CRI assets
 make rootfs       # stage the root and pack the CheaterFS archive
 make bootloader   # build the GNU-EFI xnu-loader
 make image        # assemble the UEFI ESP image
 make run          # boot under QEMU/OVMF (or: make debug)
 make test         # run host-side checks that actually exist
+python3 scripts/gui-smoke.py  # boot QEMU, drive PS/2 input, verify pixels
 ```
+
+`make image` depends on `userspace`, `desktop` (which builds `graphics`) and
+`bootloader`, so the desktop is included in the ESP automatically. The GUI
+smoke test uses a private copy of the OVMF variable store and a QEMU monitor
+socket; it never touches host disks or host EFI state.
 
 QEMU boot defaults to `-smp 1` and `-cpu Haswell` because the built-in
 platform expert is a UP-only bring-up driver and QEMU/TCG leaves the Skylake

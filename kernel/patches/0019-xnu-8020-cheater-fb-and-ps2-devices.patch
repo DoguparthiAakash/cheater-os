@@ -1,0 +1,551 @@
+diff --git a/bsd/conf/files b/bsd/conf/files
+index b21b6ea..5e94a5b 100644
+--- a/bsd/conf/files
++++ b/bsd/conf/files
+@@ -152,6 +152,7 @@ bsd/dev/dtrace/fasttrap.c		optional config_dtrace
+ bsd/dev/random/randomdev.c		standard
+ 
+ bsd/dev/memdev.c			standard
++bsd/dev/cheater/cheater_gfx.c		standard
+ bsd/dev/mem.c				standard
+ bsd/dev/munge.c 			optional config_requires_u32_munging
+ bsd/dev/unix_startup.c			standard
+diff --git a/bsd/dev/cheater/cheater_gfx.c b/bsd/dev/cheater/cheater_gfx.c
+new file mode 100644
+index 0000000..8f9be66
+--- /dev/null
++++ b/bsd/dev/cheater/cheater_gfx.c
+@@ -0,0 +1,512 @@
++/*
++ * Cheater OS display and input bring-up devices.
++ *
++ * This is a small built-in component of the Cheater XNU kernel, not a kext.
++ * It publishes two character devices on the kernel devfs:
++ *
++ *   /dev/fb0      Linear 32-bit XRGB framebuffer set up by the UEFI loader.
++ *                 write(2) copies a complete top-down frame (width*height*4
++ *                 bytes, little-endian 0x00RRGGBB, memory order B,G,R,X) into
++ *                 the firmware framebuffer.  ioctl(FB_GET_INFO) reports the
++ *                 geometry, ioctl(FB_CLEAR) fills the screen.
++ *
++ *   /dev/input0   Polled PS/2 keyboard and mouse events from the i8042
++ *                 controller.  read(2) returns one 16-byte event, or zero
++ *                 bytes after a short timeout when no input arrived.
++ *
++ * The framebuffer is the mapping already established by XNU's video console
++ * (osfmk/console/video_console.c) from the Boot_Video structure supplied by
++ * xnu-loader's UEFI GOP probe.  Later, when I/O Kit display drivers and a real
++ * window server exist, this bring-up device can be replaced.
++ */
++
++#include <sys/param.h>
++#include <sys/systm.h>
++#include <sys/proc.h>
++#include <sys/errno.h>
++#include <sys/ioctl.h>
++#include <sys/conf.h>
++#include <sys/fcntl.h>
++#include <sys/uio.h>
++#include <sys/uio_internal.h>
++#include <sys/ioccom.h>
++#include <miscfs/devfs/devfs.h>
++#include <console/video_console.h>
++#include <architecture/i386/pio.h>
++
++/* Keep these in sync with libraries/libcheater/include/cheater/{fb,input}.h */
++struct cheater_fb_info {
++	uint32_t width;
++	uint32_t height;
++	uint32_t stride;
++	uint32_t bpp;
++	uint32_t format;
++	uint32_t size;
++	uint32_t reserved[2];
++};
++
++#define CHEATER_FB_GET_INFO     _IOWR('F', 1, struct cheater_fb_info)
++#define CHEATER_FB_CLEAR        _IOW('F', 2, uint32_t)
++
++struct cheater_input_event {
++	uint32_t type;
++	uint32_t code;
++	int32_t  dx;
++	int32_t  dy;
++};
++
++extern struct vc_info vinfo;
++
++/* ------------------------------------------------------------------ */
++/* Framebuffer device                                                  */
++/* ------------------------------------------------------------------ */
++
++void cheater_gfx_init(void);
++
++static int cheater_fb_major = -1;
++static uint8_t *cheater_fb_base;
++static uint32_t cheater_fb_width;
++static uint32_t cheater_fb_height;
++static uint32_t cheater_fb_stride;
++static uint32_t cheater_fb_bpp;
++static uint32_t cheater_fb_size;
++
++static int
++cheater_fb_open(__unused dev_t dev, __unused int flags,
++    __unused int devtype, __unused struct proc *p)
++{
++	if (cheater_fb_major < 0 || cheater_fb_base == NULL) {
++		return ENXIO;
++	}
++	return 0;
++}
++
++static int
++cheater_fb_close(__unused dev_t dev, __unused int flags,
++    __unused int mode, __unused struct proc *p)
++{
++	return 0;
++}
++
++static int
++cheater_fb_read(__unused dev_t dev, struct uio *uio, __unused int ioflag)
++{
++	size_t off = (size_t)uio_offset(uio);
++	size_t resid = (size_t)uio_resid(uio);
++	int error = 0;
++
++	if (cheater_fb_base == NULL) {
++		return ENXIO;
++	}
++	if (off >= cheater_fb_size) {
++		return 0;
++	}
++	if (resid > cheater_fb_size - off) {
++		resid = cheater_fb_size - off;
++	}
++	while (resid > 0 && error == 0) {
++		size_t chunk = resid > 65536 ? 65536 : resid;
++		error = uiomove((const char *)(cheater_fb_base + off),
++		    (int)chunk, uio);
++		off += chunk;
++		resid -= chunk;
++	}
++	if (error == 0) {
++		uio_setoffset(uio, (off_t)off);
++	}
++	return error;
++}
++
++static int
++cheater_fb_write(__unused dev_t dev, struct uio *uio, __unused int ioflag)
++{
++	/*
++	 * write(2) advances the file offset by the number of bytes consumed, so
++	 * treat the framebuffer as a ring: the starting offset is taken modulo
++	 * the frame size.  A compositor writing one whole frame per call always
++	 * starts at offset 0 again, while partial updates still land where the
++	 * caller asked.
++	 */
++	size_t off;
++	int error = 0;
++
++	if (cheater_fb_base == NULL || cheater_fb_size == 0) {
++		return ENXIO;
++	}
++	off = (size_t)((uint64_t)uio_offset(uio) % (uint64_t)cheater_fb_size);
++	while (uio_resid(uio) > 0 && error == 0) {
++		size_t chunk = (size_t)uio_resid(uio);
++		if (chunk > cheater_fb_size - off) {
++			chunk = cheater_fb_size - off;
++		}
++		if (chunk > 262144) {
++			chunk = 262144;
++		}
++		error = uiomove((char *)(cheater_fb_base + off),
++		    (int)chunk, uio);
++		off += chunk;
++		if (off >= cheater_fb_size) {
++			off = 0;
++		}
++	}
++	return error;
++}
++
++static int
++cheater_fb_ioctl(__unused dev_t dev, u_long cmd, caddr_t data,
++    __unused int flag, __unused struct proc *p)
++{
++	if (cheater_fb_major < 0 || cheater_fb_base == NULL) {
++		return ENXIO;
++	}
++
++	switch (cmd) {
++	case CHEATER_FB_GET_INFO: {
++		struct cheater_fb_info *info = (struct cheater_fb_info *)data;
++		info->width = cheater_fb_width;
++		info->height = cheater_fb_height;
++		info->stride = cheater_fb_stride;
++		info->bpp = cheater_fb_bpp;
++		info->format = 1; /* XRGB8888, memory order B,G,R,X */
++		info->size = cheater_fb_size;
++		info->reserved[0] = 0;
++		info->reserved[1] = 0;
++		return 0;
++	}
++	case CHEATER_FB_CLEAR: {
++		uint32_t color = *(uint32_t *)data;
++		uint8_t b = (uint8_t)(color & 0xff);
++		uint8_t g = (uint8_t)((color >> 8) & 0xff);
++		uint8_t r = (uint8_t)((color >> 16) & 0xff);
++		uint32_t px = (uint32_t)b | ((uint32_t)g << 8) |
++		    ((uint32_t)r << 16) | 0xff000000U;
++		uint32_t y, x;
++
++		for (y = 0; y < cheater_fb_height; y++) {
++			uint32_t *row = (uint32_t *)(cheater_fb_base +
++			    (size_t)y * cheater_fb_stride);
++			for (x = 0; x < cheater_fb_width; x++) {
++				row[x] = px;
++			}
++		}
++		return 0;
++	}
++	default:
++		return ENOTTY;
++	}
++}
++
++static const struct cdevsw cheater_fb_cdevsw = {
++	.d_open = cheater_fb_open,
++	.d_close = cheater_fb_close,
++	.d_read = cheater_fb_read,
++	.d_write = cheater_fb_write,
++	.d_ioctl = cheater_fb_ioctl,
++	.d_stop = eno_stop,
++	.d_reset = eno_reset,
++	.d_ttys = NULL,
++	.d_select = eno_select,
++	.d_mmap = eno_mmap,
++	.d_strategy = eno_strat,
++	.d_reserved_1 = eno_getc,
++	.d_reserved_2 = eno_putc,
++	.d_type = 0,
++};
++
++/* ------------------------------------------------------------------ */
++/* PS/2 keyboard/mouse input device                                    */
++/* ------------------------------------------------------------------ */
++
++#define PS2_DATA_PORT    0x60
++#define PS2_STATUS_PORT  0x64
++#define PS2_CMD_PORT     0x64
++
++#define PS2_EVENT_QUEUE  64
++
++static int cheater_input_major = -1;
++static int cheater_ps2_ok;
++static struct cheater_input_event cheater_input_queue[PS2_EVENT_QUEUE];
++static unsigned int cheater_input_head;
++static unsigned int cheater_input_tail;
++static int cheater_input_chan;
++
++static uint8_t cheater_ms_packet[3];
++static int cheater_ms_count;
++
++static int
++ps2_wait_write(void)
++{
++	int i;
++	for (i = 0; i < 10000; i++) {
++		if ((inb(PS2_STATUS_PORT) & 0x02) == 0) {
++			return 1;
++		}
++	}
++	return 0;
++}
++
++static int
++ps2_wait_read(void)
++{
++	int i;
++	for (i = 0; i < 2000; i++) {
++		if ((inb(PS2_STATUS_PORT) & 0x01) != 0) {
++			return 1;
++		}
++	}
++	return 0;
++}
++
++static void
++ps2_write_data(uint8_t value)
++{
++	if (ps2_wait_write()) {
++		outb(PS2_DATA_PORT, value);
++	}
++}
++
++static void
++ps2_write_command(uint8_t value)
++{
++	if (ps2_wait_write()) {
++		outb(PS2_CMD_PORT, value);
++	}
++}
++
++static void
++cheater_input_push(uint32_t type, uint32_t code, int32_t dx, int32_t dy)
++{
++	unsigned int next = (cheater_input_tail + 1) % PS2_EVENT_QUEUE;
++	if (next == cheater_input_head) {
++		return; /* queue full: drop the event */
++	}
++	cheater_input_queue[cheater_input_tail].type = type;
++	cheater_input_queue[cheater_input_tail].code = code;
++	cheater_input_queue[cheater_input_tail].dx = dx;
++	cheater_input_queue[cheater_input_tail].dy = dy;
++	cheater_input_tail = next;
++}
++
++/*
++ * Decode one PS/2 mouse packet.  The standard three-byte packet is used:
++ * byte 0: Y/X overflow, Y/X sign, always-one bit, middle/right/left buttons
++ * byte 1: X movement (two's complement, 9 bits with sign in byte 0)
++ * byte 2: Y movement (positive is up)
++ */
++static void
++cheater_mouse_byte(uint8_t byte)
++{
++	uint8_t flags;
++	int32_t dx, dy;
++
++	if (cheater_ms_count == 0 && (byte & 0x08) == 0) {
++		return; /* not a packet start (e.g. leftover ACK) */
++	}
++	cheater_ms_packet[cheater_ms_count++] = byte;
++	if (cheater_ms_count < 3) {
++		return;
++	}
++	cheater_ms_count = 0;
++	flags = cheater_ms_packet[0];
++	dx = (int32_t)cheater_ms_packet[1];
++	dy = (int32_t)cheater_ms_packet[2];
++	if (flags & 0x10) {
++		dx -= 256;
++	}
++	if (flags & 0x20) {
++		dy -= 256;
++	}
++	if (flags & 0xC0) {
++		dx = 0;
++		dy = 0;
++	}
++	cheater_input_push(2 /* CHEATER_INPUT_MOUSE */, flags & 0x07, dx, dy);
++}
++
++static void
++cheater_input_poll(void)
++{
++	int budget = 128;
++
++	if (!cheater_ps2_ok) {
++		return;
++	}
++	while (budget-- > 0) {
++		uint8_t status = inb(PS2_STATUS_PORT);
++		uint8_t byte;
++
++		if ((status & 0x01) == 0) {
++			break;
++		}
++		byte = inb(PS2_DATA_PORT);
++		if (status & 0x20) {
++			cheater_mouse_byte(byte);
++		} else {
++			/* Raw set-1 scancode byte (0xE0 prefix included). */
++			cheater_input_push(1 /* CHEATER_INPUT_KEY */, byte, 0, 0);
++		}
++	}
++}
++
++static void
++cheater_ps2_init(void)
++{
++	uint8_t cfg;
++	int i;
++
++	/* Disable both ports and flush anything stale in the output buffer. */
++	ps2_write_command(0xAD);
++	ps2_write_command(0xA7);
++	for (i = 0; i < 64; i++) {
++		if ((inb(PS2_STATUS_PORT) & 0x01) == 0) {
++			break;
++		}
++		(void)inb(PS2_DATA_PORT);
++	}
++
++	ps2_write_command(0xAE); /* enable keyboard port */
++	ps2_write_command(0xA8); /* enable aux (mouse) port */
++
++	ps2_write_command(0x20); /* read controller configuration byte */
++	if (!ps2_wait_read()) {
++		printf("cheaterinput: no PS/2 controller\n");
++		return;
++	}
++	cfg = inb(PS2_DATA_PORT);
++	cfg &= ~0x03; /* polled: disable keyboard and aux IRQs */
++	cfg &= ~0x30; /* enable both clocks */
++	cfg |= 0x40;  /* translate scancode set 2 to set 1 */
++	ps2_write_command(0x60); /* write configuration byte */
++	ps2_write_data(cfg);
++
++	ps2_write_data(0xF4); /* keyboard: enable scanning */
++
++	ps2_write_command(0xD4); /* next byte goes to the aux device */
++	ps2_write_data(0xF4);    /* mouse: enable data reporting */
++
++	/* Drain ACKs and any pending bytes from both devices. */
++	for (i = 0; i < 64; i++) {
++		if ((inb(PS2_STATUS_PORT) & 0x01) == 0) {
++			break;
++		}
++		(void)inb(PS2_DATA_PORT);
++	}
++	cheater_ps2_ok = 1;
++}
++
++static int
++cheater_input_open(__unused dev_t dev, __unused int flags,
++    __unused int devtype, __unused struct proc *p)
++{
++	if (cheater_input_major < 0) {
++		return ENXIO;
++	}
++	return 0;
++}
++
++static int
++cheater_input_close(__unused dev_t dev, __unused int flags,
++    __unused int mode, __unused struct proc *p)
++{
++	return 0;
++}
++
++static int
++cheater_input_read(__unused dev_t dev, struct uio *uio, __unused int ioflag)
++{
++	struct cheater_input_event ev;
++	int error;
++	int tries;
++
++	if (uio_resid(uio) < (int)sizeof(ev)) {
++		return EINVAL;
++	}
++	for (tries = 0; tries < 2; tries++) {
++		cheater_input_poll();
++		if (cheater_input_head != cheater_input_tail) {
++			ev = cheater_input_queue[cheater_input_head];
++			cheater_input_head = (cheater_input_head + 1) %
++			    PS2_EVENT_QUEUE;
++			error = uiomove((const char *)&ev, (int)sizeof(ev),
++			    uio);
++			return error;
++		}
++		if (tries == 0) {
++			/* Short tick timeout so a compositor can refresh. */
++			tsleep(&cheater_input_chan, PZERO, "cinput", 1);
++		}
++	}
++	return 0; /* no event within the tick; caller should poll again */
++}
++
++static const struct cdevsw cheater_input_cdevsw = {
++	.d_open = cheater_input_open,
++	.d_close = cheater_input_close,
++	.d_read = cheater_input_read,
++	.d_write = eno_rdwrt,
++	.d_ioctl = eno_ioctl,
++	.d_stop = eno_stop,
++	.d_reset = eno_reset,
++	.d_ttys = NULL,
++	.d_select = eno_select,
++	.d_mmap = eno_mmap,
++	.d_strategy = eno_strat,
++	.d_reserved_1 = eno_getc,
++	.d_reserved_2 = eno_putc,
++	.d_type = 0,
++};
++
++/* ------------------------------------------------------------------ */
++/* Initialisation                                                      */
++/* ------------------------------------------------------------------ */
++
++void
++cheater_gfx_init(void)
++{
++	int major;
++
++	/* Framebuffer: use the mapping and geometry established by XNU. */
++	if (vinfo.v_baseaddr != 0 && vinfo.v_width != 0 &&
++	    vinfo.v_height != 0 && vinfo.v_depth == 32 &&
++	    vinfo.v_rowbytes >= vinfo.v_width * 4) {
++		cheater_fb_width = vinfo.v_width;
++		cheater_fb_height = vinfo.v_height;
++		cheater_fb_stride = vinfo.v_rowbytes;
++		cheater_fb_bpp = vinfo.v_depth;
++		cheater_fb_size = vinfo.v_rowbytes * vinfo.v_height;
++		cheater_fb_base = (uint8_t *)(uintptr_t)vinfo.v_baseaddr;
++
++		major = cdevsw_add(-1, &cheater_fb_cdevsw);
++		if (major >= 0) {
++			cheater_fb_major = major;
++			devfs_make_node(makedev(major, 0), DEVFS_CHAR,
++			    UID_ROOT, GID_WHEEL, 0666, "fb0");
++			printf("cheaterfb: /dev/fb0 %ux%u stride %u depth %u at "
++			    "0x%lx (phys 0x%llx)\n",
++			    cheater_fb_width, cheater_fb_height,
++			    cheater_fb_stride, cheater_fb_bpp,
++			    vinfo.v_baseaddr, vinfo.v_physaddr);
++		} else {
++			printf("cheaterfb: cdevsw_add failed (%d)\n", major);
++			cheater_fb_base = NULL;
++		}
++	} else {
++		printf("cheaterfb: no 32-bit framebuffer from loader "
++		    "(base=0x%lx %ux%u depth %u)\n",
++		    vinfo.v_baseaddr, (unsigned)vinfo.v_width,
++		    (unsigned)vinfo.v_height, (unsigned)vinfo.v_depth);
++	}
++
++	/* Input: poll the QEMU/PC i8042 PS/2 controller. */
++	cheater_ps2_init();
++	major = cdevsw_add(-1, &cheater_input_cdevsw);
++	if (major >= 0) {
++		cheater_input_major = major;
++		devfs_make_node(makedev(major, 0), DEVFS_CHAR,
++		    UID_ROOT, GID_WHEEL, 0666, "input0");
++		printf("cheaterinput: /dev/input0 PS/2 %s\n",
++		    cheater_ps2_ok ? "ready" : "controller not found");
++	} else {
++		printf("cheaterinput: cdevsw_add failed (%d)\n", major);
++	}
++}
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index f23bfbc..b78e224 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -272,6 +272,7 @@ extern void IOSecureBSDRoot(const char * rootName);
+ extern kern_return_t IOKitBSDInit(void );
+ extern boolean_t IOSetRecoveryBoot(bsd_bootfail_mode_t, uuid_t, boolean_t);
+ extern void kminit(void);
++extern void cheater_gfx_init(void);
+ extern void bsd_bufferinit(void);
+ extern void throttle_init(void);
+ 
+@@ -956,6 +957,8 @@ bsd_init(void)
+ 
+ 		bsd_init_kprintf("calling devfs_kernel_mount\n");
+ 		devfs_kernel_mount(mounthere);
++		/* Cheater OS: publish the loader framebuffer and PS/2 input. */
++		cheater_gfx_init();
+ 	}
+ #endif /* DEVFS */
+ 

@@ -18,10 +18,15 @@ Build-host tools:
 
 ## Build-host tools
 
-No additional dependencies were introduced for the CheaterFS root: the archive
-packer (`scripts/mkcheaterfs.py`) uses only the Python 3 standard library, and
-the kernel parser (patch 0018) is built into XNU. The host QEMU target uses
-`-smp 1` and `-cpu Haswell` by default (see `docs/DECISIONS.md` D-014).
+No additional dependencies were introduced for the CheaterFS root or the
+desktop: the archive packer (`scripts/mkcheaterfs.py`) and the CRI asset
+generator (`scripts/mkassets.py`) use only the Python 3 standard library; the
+kernel parser (patch 0018) and framebuffer/input driver (patch 0019) are built
+into XNU; cgfx and Velocity build with the existing Command Line Tools
+`clang`/`ld` and no external libraries. `scripts/gui-smoke.py` uses Python 3
+stdlib sockets/subprocess and the installed QEMU monitor; `sips` is used only
+by the optional host preview. The host QEMU target uses `-smp 1` and
+`-cpu Haswell` by default (see `docs/DECISIONS.md` D-014).
 
 | Tool | Source | Notes |
 |---|---|---|
@@ -54,7 +59,8 @@ and a later phase can enable them without guessing revisions.
 - **APSL-2.0**: XNU and Apple kernel components.
 - **Apache-2.0**: libdispatch, libplatform and original Cheater OS code.
 - **BSD-3-Clause**: iig-tools, xnu-loader, GNU-EFI.
-- **OFL-1.1**: Inter and JetBrains Mono fonts.
+- **OFL-1.1**: Inter and JetBrains Mono fonts (bundled assets; not yet used by
+  cgfx, which currently uses the project's 8x16 bitmap font).
 
 No proprietary Apple binaries, artwork or SDK content is downloaded. The XNU
 source is the public `apple-oss-distributions/xnu` release. The KDK is not

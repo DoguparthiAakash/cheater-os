@@ -116,8 +116,9 @@ The build also produces `kernel.unstripped` and a dSYM under
   built-in `CheaterPlatformExpert` is a UP-only bring-up driver.
 - No kexts are loaded (corecrypto, pthread, storage, HFS+ are future work).
 - LTO is disabled for the first build.
-- No custom Cheater kernel APIs have been added beyond the bring-up and
-  mockfs/CheaterFS patches; the goal remains a real XNU boot.
+- No custom Cheater kernel APIs have been added beyond the bring-up patches,
+  the mockfs/CheaterFS root and the built-in framebuffer/input device
+  (patch 0019); the goal remains a real XNU kernel.
 - SMP/AP startup is not implemented.
 
 ## Keeping the tree honest
@@ -417,3 +418,35 @@ data         file contents, each extent 512-byte aligned
 The packer dereferences symlinks (so `/sbin/launchd` becomes a regular-file
 copy of `cheater-init`) and skips the top-level `/dev` directory because devfs
 mounts over the built-in mockfs `/dev` node during `bsd_init`.
+
+### 0019 — Cheater framebuffer and PS/2 input devices
+
+`bsd_init()` calls `cheater_gfx_init()` after `devfs_kernel_mount("/dev")`.
+The patch adds `bsd/dev/cheater/cheater_gfx.c` (and lists it in
+`bsd/conf/files`) and declares/calls the init hook from `bsd/kern/bsd_init.c`.
+It registers two built-in character devices with `cdevsw_add`:
+
+- `/dev/fb0`: a linear 32-bit XRGB framebuffer using the loader-provided
+  `vinfo` base/size/stride (`1280x800`, stride 5120, 4 MB on QEMU/OVMF).
+  `read` copies out the frame; `write` treats the file offset as a ring
+  modulo frame size and copies in up to 256 KB chunks; `ioctl` implements
+  `CHEATER_FB_GET_INFO` (geometry/format/size) and `CHEATER_FB_CLEAR` (fill
+  one colour). `velocityd` uses this device for every frame.
+- `/dev/input0`: a polled i8042 PS/2 controller. Keyboard scancodes are
+  translated to set 1; mouse 3-byte packets are decoded with sign bits and
+  overflow bits (`flags & 0xC0` drop the motion). Both are pushed as 16-byte
+  `struct cheater_input_event` records into a 64-entry circular queue. `read`
+  polls the controller (up to 128 bytes), returns one event, and sleeps one
+  tick with one extra poll before returning 0 when idle.
+
+This is a built-in bring-up driver, not a kext and not a full HID/storage
+stack. Its ABI is mirrored in `libraries/libcheater/include/cheater/fb.h` and
+`input.h`. See `docs/DRIVERS.md` for the device contract and observed PS/2
+packet-loss limits, and `docs/DESKTOP.md` for the consumers.
+
+One XNU syscall detail discovered while bringing up the desktop is worth
+recording: `unix_syscall64` in `bsd/dev/i386/systemcalls.c` writes `rdx` on
+return (the second return value; usually 0, and `1` in a child after raw
+`fork`). No kernel patch was needed; `libcheater`'s inline syscall wrapper was
+fixed to move its third argument into `rdx` inside the asm and mark `rdx`
+clobbered (`docs/USERSPACE.md`, `docs/DECISIONS.md` D-019).

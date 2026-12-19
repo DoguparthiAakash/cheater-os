@@ -19,13 +19,28 @@ integration is a later milestone.
 |---|---|
 | `include/cheater/types.h` | Fixed-width base types |
 | `include/cheater/syscall.h` | XNU syscall numbers, wrappers, constants |
-| `include/cheater/string.h` | `strlen`, `strcmp`, `memcpy`, `itoa`, etc. |
+| `include/cheater/string.h` | inline `strlen`, `strcmp`, `itoa`, etc. |
+| `include/cheater/fb.h` | `/dev/fb0` info/ioctl ABI (patch 0019) |
+| `include/cheater/input.h` | `/dev/input0` 16-byte event ABI (patch 0019) |
+| `runtime.c` | freestanding `memset`, `memcpy`, `memmove`, `memcmp`, `bzero`, `strlen` needed by compiled C |
 | `crt0.S` | `_start`, stack argument unpacking, exit |
 
 Syscall numbers come from the generated `bsd/sys/syscall.h` of
 `xnu-8020.140.41`. Darwin puts the BSD syscall class in the high bits
 (`0x2000000`), which the wrappers add. The carry flag is inspected and converted
 to a negative errno.
+
+**Second return value in `rdx`.** XNU's `unix_syscall64` in
+`bsd/dev/i386/systemcalls.c` writes `regs->rdx` on every syscall return
+(normally 0; `fork` uses it for the child flag). The inline assembly in
+`cheater_syscall6` must therefore move the third argument into `rdx` *inside*
+the assembly sequence (`movq %5, %%rdx; syscall; setc ...`) and list `rdx` as a
+clobber, not pin a live C value in `rdx` across the `syscall`. During desktop
+bring-up the old wrapper kept `s` in `rdx`; an earlier `ioctl` zeroed it and
+the following dereference crashed PID 2 (`EXC_CORPSE_NOTIFY`). The corrected
+wrapper makes `read`, `write`, `ioctl` and the framebuffer/input path stable
+across repeated boots. `cheater_fork()` still needs its special conversion of
+the `rdx=1` child flag described below.
 
 `cheater_fork()` needs one extra detail: XNU's raw `fork` syscall returns the
 child PID in `rax` to both processes and sets `rdx=1` in the child (see
@@ -68,6 +83,23 @@ Ctrl-C handling.
 Prints the Cheater mark, kernel identity, architecture, boot method, executable
 format, PID, UID/GID and the contents of `/etc/cheater-release`.
 
+### `velocityd` (Velocity desktop)
+
+A static Mach-O compositor built from `desktop/velocity/` with cgfx (graphics
+renderer) and the 8x16 bitmap font. `cheater-init` launches it before the
+serial shell. It opens `/dev/fb0` (requiring 32-bit XRGB, 1280x800 on QEMU) and
+`/dev/input0`, loads four CRI1 images from `/usr/share/velocity/`, and runs a
+poll loop: drain all PS/2 input events, update state, repaint the full frame
+into a static 4 MB buffer and write it to `/dev/fb0`. Its apps (Welcome,
+Terminal, Files, Settings, About) are in-process modules, not separate
+executables. It logs exactly one startup line:
+
+```
+velocityd: Velocity desktop ready (1280x800 XRGB, /dev/fb0 + /dev/input0)
+```
+
+See `docs/DESKTOP.md` for layout, input mapping and behavior.
+
 ## Filesystem layout
 
 ```
@@ -76,6 +108,12 @@ format, PID, UID/GID and the contents of `/etc/cheater-release`.
 ├── sbin/cheater-init
 ├── sbin/launchd -> cheater-init
 ├── usr/bin/cheaterfetch
+├── usr/bin/velocityd
+├── usr/share/velocity/
+│   ├── wallpaper.cri
+│   ├── logo.cri
+│   ├── logo-220.cri
+│   └── logo-86.cri
 ├── etc/cheater-release
 ├── etc/motd
 ├── etc/fstab
@@ -107,6 +145,14 @@ Outputs:
 - `build/userspace/bin/csh-cheater`
 - `build/userspace/bin/cheaterfetch`
 
+The desktop is built separately with `make graphics` and `make desktop`:
+
+- `build/graphics/cgfx.o`, `build/graphics/iso_font.o`
+- `build/userspace/bin/velocityd` (static Mach-O x86_64, ~79 KB)
+- `build/assets/{wallpaper,logo,logo-220,logo-86}.cri`
+
+`make rootfs` stages these into `build/rootfs/` and packs the CheaterFS archive.
+
 The build uses:
 
 ```sh
@@ -131,6 +177,12 @@ the real Cheater XNU kernel with a CheaterFS archive root and executes `uname`,
 `ls /`, `ls /bin`, `ls /usr/bin`, `cat /etc/cheater-release`, `cat /etc/motd`,
 `cheaterfetch`, `echo`, `pwd`, `help` and `exit` with correct output.
 
+The graphical userspace test is `python3 scripts/gui-smoke.py`: it boots the
+same ESP image, checks `velocityd`'s startup line, types into the terminal,
+moves/clicks the PS/2 mouse through the QEMU monitor and validates the
+resulting framebuffer screenshots (`build/logs/gui-*.png`). It passed with 21
+screenshots on 2026-12-19; details are in `docs/TEST_RESULTS.md`.
+
 ## Next userspace milestones
 
 1. A minimal libc layer with `malloc`, `printf`, environment and errno.
@@ -138,4 +190,4 @@ the real Cheater XNU kernel with a CheaterFS archive root and executes `uname`,
 3. CheaterKit SDK with headers, linker scripts and a `cc` wrapper.
 4. Dyld or a static-only policy decision; the first releases remain static.
 5. Core utilities (`ls`, `cat`, `cp`, `mv`, `sh`) as separate binaries.
-6. Terminal and graphics clients for Velocity.
+6. Velocity client protocol/shared surfaces and separate app processes.

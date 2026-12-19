@@ -85,24 +85,57 @@ This file lists real, current limitations. It is not a wish list.
 
 ## Graphics and desktop
 
-24. **No compositor or graphics stack exists yet.** Branding and design are
-    present; Velocity is a specification at this point.
-25. **No framebuffer driver.** The QEMU display path is not implemented.
+24. **Velocity is a single-process compositor.** Welcome, Terminal, Files,
+    Settings and About are in-process modules inside `velocityd`; there is no
+    compositor client protocol, shared-memory surface, window-server security
+    or separate application process. Closing the terminal is not running
+    `csh-cheater`.
+25. **Full-frame CPU repaint; no damage tracking or double buffering.** Every
+    dirty state repaints all 1280x800 pixels into a static 4 MB buffer and
+    writes the whole frame to `/dev/fb0` with one `write(2)`. Under QEMU TCG
+    an instrumented warm frame measured about 42-69 ms render plus 9-16 ms
+    present (roughly 12-20 fps during input repaints), and the first frame
+    about 0.56 s while TCG warms up. That does not meet the 60 fps design
+    target and has not been measured on native hardware or with a GPU.
+26. **CRI1 assets are uncompressed and font coverage is limited.** The 4 MB
+    wallpaper and logos are generated as raw `CRI1` pixels loaded entirely in
+    memory. Text uses only the bundled 8x16 bitmap font at integer scales
+    with no anti-aliasing; the Inter and JetBrains Mono assets are not used by
+    cgfx yet.
+27. **Input is polled PS/2 only (patch 0019 built-in driver, not a kext).**
+    The i8042 path is single-CPU polling with 3-byte mouse packets and 9-bit
+    relative deltas. Packets with overflow flags drop motion; there is no
+    wheel, absolute pointer/tablet/touch, keyboard repeat configuration or
+    hotplug. QEMU's PS/2 queue can lose bytes while the compositor is
+    repainting, so `scripts/gui-smoke.py` moves in steps of at most 48 px,
+    waits for the framebuffer cursor pixel to confirm the move, and resends
+    any remaining delta. `/dev/fb0` and `/dev/input0` are created mode 0666.
+28. **Desktop state is per-boot and the layout is fixed for 1280x800.** The
+    Settings toggles (Dim wallpaper, Desktop icons, 24-hour clock) are not
+    persisted. The reference layout and static screen buffer assume the QEMU
+    1280x800 XRGB framebuffer; other modes are clamped or untested. The
+    built-in terminal is a line-oriented command interpreter (not
+    `csh-cheater`), and Files is read-only with no rename, copy or delete.
+29. **The display/input driver is bring-up kernel C, not an I/O Kit kext.**
+    Patch 0019 reads the loader-provided `vinfo` linear framebuffer and polls
+    the i8042 controller; it does no mode setting, EDID, hotplug or GPU
+    acceleration. A real display/input kext stack remains future work.
 
 ## Security
 
-26. **No sandbox, SIP, encryption, notarization or T2 support.** See
+30. **No sandbox, SIP, encryption, notarization or T2 support.** See
     `docs/SECURITY.md`.
-27. **The serial shell runs as root with no authentication.** Do not expose the
-    QEMU serial console or add networking to an untrusted environment.
-28. **Development kexts, if added, are unsigned.** Do not treat the first image
+31. **The serial shell and desktop run as root with no authentication.** Do
+    not expose the QEMU serial console, framebuffer or input devices, or add
+    networking to an untrusted environment.
+32. **Development kexts, if added, are unsigned.** Do not treat the first image
     as a secure system.
 
 ## Repository
 
-29. **GitHub push is blocked on host credentials.** `git push origin master`
+33. **GitHub push is blocked on host credentials.** `git push origin master`
     currently fails with
     `fatal: could not read Username for 'https://github.com': Device not configured`.
     No `gh` CLI, SSH key or stored HTTPS credential is available on the host.
-30. **Some documents describe target state, not implemented state.** The
+34. **Some documents describe target state, not implemented state.** The
     `PROGRESS`, `TEST_RESULTS` and `KNOWN_ISSUES` files are the source of truth.

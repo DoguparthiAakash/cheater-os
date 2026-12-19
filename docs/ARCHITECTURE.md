@@ -6,17 +6,19 @@ userspace. It is not a Linux distribution and it does not wrap macOS.
 ```
                  ┌────────────────────────────────────────────┐
                  │                Applications                │
-                 │  csh-cheater, cheaterfetch, Velocity apps  │
+                 │  csh-cheater, cheaterfetch, Velocity UI    │
                  └──────────────────────┬─────────────────────┘
                                         │ Mach-O, raw BSD syscalls
                  ┌──────────────────────┴─────────────────────┐
                  │            Cheater userspace               │
-                 │  cheater-init · libcheater · SDK           │
+                 │  cheater-init · velocityd · cgfx · shell   │
+                 │  libcheater · SDK                          │
                  └──────────────────────┬─────────────────────┘
                                         │ BSD syscall interface
                  ┌──────────────────────┴─────────────────────┐
                  │                 XNU kernel                 │
                  │  Mach IPC · BSD · I/O Kit · platform expert│
+                 │  built-in /dev/fb0 + /dev/input0 (0019)    │
                  └──────────────────────┬─────────────────────┘
                                         │ UEFI handoff
                  ┌──────────────────────┴─────────────────────┐
@@ -52,13 +54,29 @@ The first-generation userspace is deliberately freestanding:
 
 - `libraries/libcheater` — types, raw syscall wrappers, string/memory helpers
   and `crt0.S`.
-- `userspace/init` — `cheater-init`, the first process.
+- `userspace/init` — `cheater-init`, the first process. It starts
+  `/usr/bin/velocityd` in the background and supervises `csh-cheater` on the
+  serial console.
 - `userspace/shell` — `csh-cheater`, the Cheater Shell.
 - `userspace/cheaterfetch` — system information.
+- `graphics/renderer/cgfx` + `graphics/fonts/iso_font` — CPU-only 2D renderer
+  and bitmap font used by the desktop.
+- `desktop/velocity` — `velocityd`, a single-process compositor providing the
+  top bar, dock, desktop icons, software cursor and Welcome, Terminal, Files,
+  Settings and About windows. Applications currently share this process; there
+  is no client protocol or shared-memory surface yet.
 
 Programs are static Mach-O x86_64 executables linked with `ld -static -e
 _start`. They do not use dyld, libSystem or Apple frameworks. This keeps the
 first boot surface small and makes the ABI auditable.
+
+One Darwin ABI detail matters to the syscall layer: XNU's `unix_syscall64`
+writes a second return value into `rdx` after every BSD syscall (normally 0).
+`libcheater`'s inline `cheater_syscall6` therefore loads the third argument
+into `rdx` inside the `syscall` sequence and declares `rdx` clobbered; otherwise
+a live value could be zeroed by an earlier syscall (observed as a NULL
+dereference after `ioctl` during desktop bring-up). The `fork` return
+convention is handled separately: the child is indicated by `rdx=1`.
 
 XNU's `bsd_init` looks for `/sbin/launchd`. The staging tree makes that a
 symlink to `cheater-init`, and the CheaterFS packer dereferences it into a
@@ -80,13 +98,18 @@ manager is a later milestone.
    `CheaterPlatformExpert`), registers the ramdisk as `md0` through the kernel
    physmap, and mounts it with mockfs.
 5. Extended mockfs reads the CheaterFS archive from `md0`, builds the in-memory
-   file/directory tree plus the `/dev` devfs mountpoint, and XNU's
-   `load_init_program` loads `/sbin/launchd` (a copy of `cheater-init`).
+   file/directory tree plus the `/dev` devfs mountpoint; devfs is mounted over
+   `/dev` and `cheater_gfx_init()` (patch 0019) publishes `/dev/fb0` and
+   `/dev/input0`. XNU's `load_init_program` loads `/sbin/launchd` (a copy of
+   `cheater-init`).
 6. `cheater-init` opens `/dev/console`, prints the banner, forks and execs
-   `/bin/csh-cheater` loaded from the same archive, and restarts it if it
+   `/usr/bin/velocityd` (which opens `/dev/fb0` + `/dev/input0`, loads the CRI
+   assets from `/usr/share/velocity/` and paints the desktop), then forks and
+   supervises `/bin/csh-cheater` on the serial console, restarting it if it
    exits.
 
-This flow is verified end to end in `build/logs/qemu-boot26.out`. The
+This flow is verified end to end in `build/logs/qemu-boot26.out` and in the
+GUI run `build/logs/qemu-gui-serial.log` plus `build/logs/gui-*.png`. The
 repository does not claim a step passed because the code exists.
 
 ## Build layering
@@ -99,7 +122,9 @@ scripts/build-libfirehose.sh ─────────┤ libfirehose_kernel.a
 kernel/patches/*.patch ───────────────┤ XNU build
                                       ▼
                               build/kernel/kernel.release
-scripts/build-userspace.sh ──► build/userspace/bin/*
+scripts/build-userspace.sh ──► build/userspace/bin/* (crt/runtime)
+scripts/build-graphics.sh ───► build/graphics/{cgfx.o,iso_font.o}
+scripts/build-desktop.sh ────► build/userspace/bin/velocityd + build/assets/*.cri
 scripts/build-rootfs.sh ─────► build/rootfs/ + build/mockfs.img (CheaterFS)
                                + build/rootfs.img (HFS+ future)
 scripts/build-bootloader.sh ─► build/bootloader/BOOTX64.EFI
