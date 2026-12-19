@@ -2,8 +2,6 @@ name: XNU kernel and QEMU bring-up
 
 on:
   workflow_dispatch:
-  push:
-    branches: ["feature/**"]
   pull_request:
 
 permissions:
