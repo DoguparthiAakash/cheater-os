@@ -47,6 +47,10 @@ class ImageVerifierTests(unittest.TestCase):
         self.assertEqual(set(result['files']), {'loader', 'kernel', 'boot_args', 'ramdisk'})
         self.assertEqual(len(result['files']['kernel']['sha256']), 64)
 
+    def test_require_xnu_rejects_header_only_kernel(self):
+        with self.assertRaises(module.ValidationError):
+            module.inspect(self.stage, require_xnu=True)
+
     def test_reject_wrong_efi_cpu(self):
         (self.stage / 'EFI/BOOT/BOOTX64.EFI').write_bytes(efi(machine=0x14c))
         with self.assertRaises(module.ValidationError):

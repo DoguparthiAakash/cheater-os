@@ -113,19 +113,30 @@ def main():
                     wait_for_theme(True, stem+'-light.png')
                     print(f'PASS {media.name}: GUI rendered and T theme input worked')
                 else:
-                    # Observe the experimental XNU boot without treating an
-                    # EFI splash, panic or timeout as kernel/userspace success.
-                    end = time.monotonic()+75
+                    # Require evidence of actual XNU startup and PID 1, not
+                    # merely firmware graphics, loader output, or a timeout.
+                    end = time.monotonic()+180
+                    serial = ''
+                    reached = False
                     while proc.poll() is None and time.monotonic() < end:
+                        serial = log.read_bytes().decode(errors='replace') if log.exists() else ''
+                        if 'panic(cpu' in serial.lower():
+                            break
+                        if ('Darwin Kernel Version' in serial and
+                                'CHEATER_PID1_READY' in serial and 'cheater:/$' in serial):
+                            reached = True
+                            break
                         time.sleep(1)
                     if proc.poll() is None:
                         qmp.command('screendump', {'filename': str(output/(stem+'.ppm'))})
-                    serial = log.read_bytes().decode(errors='replace') if log.exists() else ''
-                    (output/(stem+'.status.txt')).write_text(
-                        'Experimental observation only; XNU boot is not certified.\n'
-                        + ('Possible kernel panic in serial output.\n' if 'panic(' in serial.lower() else '')
-                        + 'Inspect serial log and screenshot for the last boot milestone.\n')
-                    print(serial[-5000:])
+                    serial = log.read_bytes().decode(errors='replace') if log.exists() else serial
+                    status = ('PASS: XNU kernel and PID 1 rescue prompt reached.\n' if reached else
+                              'FAIL: XNU PID 1 rescue prompt not verified.\n')
+                    (output/(stem+'.status.txt')).write_text(status)
+                    print(serial[-8000:])
+                    print(status)
+                    if not reached:
+                        raise RuntimeError(status.strip())
             finally:
                 if qmp:
                     qmp.close()

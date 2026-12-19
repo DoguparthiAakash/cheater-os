@@ -44,7 +44,7 @@ cat > "$ESP_DIR/EFI/BOOT/boot-args.txt" <<'EOF'
 -v debug=0x8 keepsyms=1 serial=3
 EOF
 
-python3 "$ROOT/scripts/verify-image.py" --staging "$ESP_DIR"
+python3 "$ROOT/scripts/verify-image.py" --require-xnu --staging "$ESP_DIR"
 echo "ESP staged at $ESP_DIR"
 find "$ESP_DIR" -type f -exec ls -lh {} \; | awk '{print "  " $5 "  " $9}'
 

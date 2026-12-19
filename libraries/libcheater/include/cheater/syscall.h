@@ -148,7 +148,16 @@ static inline int cheater_getgid(void)
 static inline int cheater_getegid(void)
 { return (int)cheater_syscall0(CHEATER_SYS_getegid); }
 static inline int cheater_fork(void)
-{ return (int)cheater_syscall0(CHEATER_SYS_fork); }
+{
+    long ret = CHEATER_BSD_SYSCALL(CHEATER_SYS_fork);
+    long child;
+    unsigned char error;
+    __asm__ volatile("syscall; setc %2"
+                     : "+a"(ret), "=d"(child), "=qm"(error)
+                     :
+                     : "rcx", "r11", "memory", "cc");
+    return error ? -(int)ret : child ? 0 : (int)ret;
+}
 static inline int cheater_execve(const char *path, char *const argv[], char *const envp[])
 { return (int)cheater_syscall3(CHEATER_SYS_execve, (long)path, (long)argv, (long)envp); }
 static inline int cheater_wait4(int pid, int *status, int options, void *rusage)
@@ -174,7 +183,7 @@ static inline long cheater_getdirentries64(int fd, void *buf, cheater_size_t n, 
 { return cheater_syscall4(CHEATER_SYS_getdirentries64, fd, (long)buf, (long)n, (long)basep); }
 
 /* The reboot(2) "howto" values are stable Darwin ABI. */
-#define CHEATER_RB_AUTOBOOT 0x01234567
+#define CHEATER_RB_AUTOBOOT 0x00000000
 #define CHEATER_RB_HALT     0x00000001
 #define CHEATER_RB_POWEROFF 0x00001000
 

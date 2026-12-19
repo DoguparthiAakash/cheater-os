@@ -45,7 +45,30 @@ def validate_kernel(data: bytes) -> None:
         raise ValidationError('kernel must be an x86_64 Mach-O executable')
 
 
-def inspect(staging: Path) -> dict:
+def validate_xnu_kernel(data: bytes) -> None:
+    """Check release-specific evidence in addition to the executable header."""
+    validate_kernel(data)
+    ncmds, command_bytes = struct.unpack_from('<II', data, 16)
+    if not ncmds or ncmds > command_bytes // 8 or command_bytes > len(data) - 32:
+        raise ValidationError('kernel has no valid Mach-O load command table')
+    off = 32
+    found_text = False
+    for _ in range(ncmds):
+        if off + 8 > 32 + command_bytes:
+            raise ValidationError('kernel load command is truncated')
+        cmd, size = struct.unpack_from('<II', data, off)
+        if size < 8 or size % 8 or off + size > 32 + command_bytes:
+            raise ValidationError('kernel load command has invalid size')
+        if cmd == 0x19 and size >= 72 and data[off+8:off+24].rstrip(b'\0') == b'__TEXT':
+            found_text = True
+        off += size
+    if off != 32 + command_bytes or not found_text:
+        raise ValidationError('kernel is missing a complete __TEXT segment')
+    if b'Darwin Kernel Version' not in data:
+        raise ValidationError('XNU kernel version banner missing')
+
+
+def inspect(staging: Path, require_xnu: bool = False) -> dict:
     expected = {
         'loader': staging / 'EFI/BOOT/BOOTX64.EFI',
         'kernel': staging / 'EFI/BOOT/kernel',
@@ -62,7 +85,10 @@ def inspect(staging: Path) -> dict:
         if name == 'loader':
             validate_efi(data)
         elif name == 'kernel':
-            validate_kernel(data)
+            if require_xnu:
+                validate_xnu_kernel(data)
+            else:
+                validate_kernel(data)
         elif name == 'boot_args':
             if b'\0' in data or len(data) > 4096:
                 raise ValidationError('boot arguments must be non-NUL text <= 4096 bytes')
@@ -79,10 +105,11 @@ def inspect(staging: Path) -> dict:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--staging', type=Path, default=ROOT / 'build/image/esp')
+    p.add_argument('--require-xnu', action='store_true', help='also check Mach-O load commands and XNU version banner')
     p.add_argument('--json', action='store_true', help='write machine-readable report to stdout')
     a = p.parse_args(argv)
     try:
-        report = inspect(a.staging.resolve())
+        report = inspect(a.staging.resolve(), require_xnu=a.require_xnu)
     except (OSError, ValidationError) as exc:
         print(f'image verification failed: {exc}', file=sys.stderr)
         return 1

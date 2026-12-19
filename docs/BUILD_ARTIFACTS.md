@@ -8,10 +8,13 @@ and select the desired completed run. Use the Artifacts section at the bottom.
 | velocity-preview-x64 | Standalone GUI ISO, GPT disk IMG, VirtualBox VDI, SHA256SUMS.txt, licenses |
 | velocity-qemu-evidence | Serial logs, QEMU logs and screenshots of the tested GUI |
 | cheater-xnu-x64-experimental | XNU loader, kernel and mockfs payload packaged into ISO, GPT IMG and VDI; validation report and licenses |
+| xnu-compiled-kernel-and-init | Real XNU Mach-O and self-contained mockfs PID 1, only on successful compile |
+| xnu-compiled-uefi-loader | Compiled XNU EFI loader, built on Linux |
 | xnu-build-logs | Compiler/header-export diagnostics |
-| xnu-qemu-evidence | Experimental XNU boot observation, not a successful boot certification |
+| xnu-loader-build-logs | ELF loader compilation diagnostics |
+| xnu-qemu-evidence | XNU serial logs and status; pass requires Darwin banner, PID 1 marker and rescue shell prompt |
 
-The XNU artifact exists only if all required compilation and packaging steps
+The **Velocity preview contains no XNU kernel**. The Cheater OS kernel build runs on Intel macOS with Xcode, and Linux compiles the loader independently. The XNU artifact exists only if all required compilation and packaging steps
 succeed. The independent preview can build even if XNU fails. The standalone GUI media is published only after its QEMU tests succeed.
 Experimental XNU artifacts still do not imply QEMU or physical hardware boot success.
 Read the job results and evidence. The source commit and pinned upstream
@@ -78,4 +81,4 @@ completion are not certified.
 
 The ISO EFI volume uses a fixed 30 MiB capacity. If the payload grows beyond
 that, packaging fails rather than silently omitting files. The mockfs ramdisk
-is a Mach-O PID 1 executable, not a full persistent HFS+ installation.
+is a Mach-O PID 1 executable with its own embedded rescue shell, not a full persistent HFS+ installation. A kernel boot pass requires the Darwin kernel version banner, a marker emitted by PID 1, and a shell prompt. A failure still leaves experimental media and diagnostic logs when packaging succeeded.

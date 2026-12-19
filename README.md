@@ -27,7 +27,7 @@ only after a command has actually been run. See `docs/PROGRESS.md`,
 | Host dependency checker | Implemented and run |
 | Pinned upstream source lock | Implemented |
 | XNU 11215 (modern) build | **Blocked** — needs private KDK `TrustCache/API.h` / TXM |
-| XNU 8020 (Big Sur) kernel build | **Built** — `build/kernel/kernel.release`, Mach-O x86_64, 16 MB |
+| XNU 8020 (Darwin 21) kernel build | **Previously built on project host** — `build/kernel/kernel.release`, Mach-O x86_64, 16 MB |
 | Branding assets | Implemented; canonical leaping-jaguar logo installed |
 | iig compatibility tool | Built from PureDarwin iig-tools |
 | `libfirehose_kernel.a` | Built from Apple libdispatch source |
@@ -38,8 +38,10 @@ only after a command has actually been run. See `docs/PROGRESS.md`,
 | Velocity GUI | Standalone native UEFI application; host renderer tested; see CI for VM results |
 | ISO / GPT IMG pipeline | GitHub Actions build and packaging; see individual run results |
 
-Historical build results above are documented in the test records. A new CI
-run must independently compile and boot-test its own artifacts.
+Historical build results above are documented in the test records. They do not
+mean a downloadable, working OS exists. The firmware-only preview is **not**
+Cheater OS itself. A new CI run must independently compile XNU and boot it
+to an actual PID 1 prompt before the XNU boot test can pass.
 
 ## Download boot media
 

@@ -301,7 +301,7 @@ int main(long argc, char **argv, char **envp)
         int n = read_line(line, sizeof(line));
         if (n < 0) {
             out("\n");
-            cheater_exit(0);
+            return 0;
         }
         int ac = split(line, args, ARG_MAX);
         if (ac == 0) continue;
