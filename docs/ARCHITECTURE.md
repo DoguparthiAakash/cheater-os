@@ -87,8 +87,13 @@ manager is a later milestone.
 
 ## Boot flow
 
-1. OVMF enumerates the FAT ESP and runs `EFI/BOOT/BOOTX64.EFI`.
-2. The loader reads `EFI/BOOT/kernel` and `ramdisk.img` from the ESP.
+1. UEFI firmware (OVMF/QEMU or VirtualBox EFI) enumerates the FAT ESP and
+   runs `EFI/BOOT/BOOTX64.EFI`. In the disk-image path that ESP is
+   `build/image/esp.img`; in the ISO path the El Torito boot catalog uses an
+   EFI platform (`0xEF`) bootable no-emulation entry that exposes the embedded
+   28 MB FAT16 image as the ESP.
+2. The loader reads `EFI/BOOT/kernel`, `EFI/BOOT/boot-args.txt` and
+   `ramdisk.img` from that ESP (or its own volume's root in the ISO case).
 3. It parses the Mach-O, reserves the kernel region, copies segments, builds
    a contiguous EFI memory map in which the ramdisk pages are reserved and
    coalesced, loads the ramdisk into recorded physical pages, builds `boot_args`
@@ -109,8 +114,11 @@ manager is a later milestone.
    exits.
 
 This flow is verified end to end in `build/logs/qemu-boot26.out` and in the
-GUI run `build/logs/qemu-gui-serial.log` plus `build/logs/gui-*.png`. The
-repository does not claim a step passed because the code exists.
+GUI run `build/logs/qemu-gui-serial.log` plus `build/logs/gui-*.png`, and via
+the optical path in `build/logs/qemu-iso-serial.log` +
+`build/logs/iso-smoke-desktop.png`. The repository does not claim a step
+passed because the code exists; VirtualBox execution of the ISO is still
+unverified because VirtualBox is not installed on the build host.
 
 ## Build layering
 
@@ -129,6 +137,7 @@ scripts/build-rootfs.sh ─────► build/rootfs/ + build/mockfs.img (Che
                                + build/rootfs.img (HFS+ future)
 scripts/build-bootloader.sh ─► build/bootloader/BOOTX64.EFI
 scripts/build-image.sh ──────► build/image/esp.img
+scripts/build-iso.sh + mkiso.py ─► build/image/cheater-os.iso (EFI-only)
 ```
 
 The shadow SDK exists because XNU's makefiles hard-code a helper

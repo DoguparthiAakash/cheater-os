@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-19.
+Last updated: 2026-12-20.
 
 ## Verified complete
 
@@ -18,6 +18,15 @@ Last updated: 2026-12-19.
   `cheaterfetch` and `velocityd`.
 - **UEFI loader built** (`BOOTX64.EFI`, PE32+ EFI application) and 128 MB ESP
   image assembled, including a local `ramdisk.img` loaded by xnu-loader.
+- **Bootable UEFI-only ISO** (`build/image/cheater-os.iso`, 50,966,528 bytes,
+  24,886 x 2048 sectors): ISO 9660 + Joliet tree plus an El Torito platform
+  `0xEF` validation entry and bootable no-emulation initial entry pointing at
+  a 28 MB FAT16 ESP image (`build/image/iso-esp.img`) that contains
+  `EFI/BOOT/BOOTX64.EFI`, `EFI/BOOT/kernel`, `EFI/BOOT/boot-args.txt` and
+  `ramdisk.img`. Built by `make iso` (`scripts/build-iso.sh` +
+  `scripts/mkiso.py`) because the host lacks `xorriso`/`mkisofs` and
+  `hdiutil makehybrid` rejects El Torito options. EFI-only; legacy PC-BIOS
+  boot is not supported.
 - **QEMU/OVMF boots the real XNU kernel through `bsd_init` into Cheater
   userspace**:
   - built-in `CheaterPlatformExpert` (patch 0007) instantiates I/O Kit's root
@@ -65,6 +74,14 @@ Last updated: 2026-12-19.
   ESP in QEMU/OVMF, drives PS/2 keyboard/mouse through the QEMU monitor and
   verifies framebuffer pixels across 21 screenshots (`build/logs/gui-01-*.png`
   .. `gui-21-*.png`) plus the serial log. See `docs/TEST_RESULTS.md`.
+- **ISO optical boot passes in QEMU/OVMF** (`make iso-smoke` /
+  `python3 scripts/iso-smoke.py`): boots `build/image/cheater-os.iso` with
+  `-cdrom` and a pristine OVMF variable-store copy to the Velocity desktop in
+  29.7-30.7 s under TCG, checks all serial markers and saves the 1280x800
+  framebuffer capture `build/logs/iso-smoke-desktop.png` (serial:
+  `build/logs/qemu-iso-serial.log`, output: `build/logs/iso-smoke.log`).
+  VirtualBox is not installed on this host, so the documented VirtualBox
+  setup (`--firmware efi`, 2048 MB, 1 CPU, optical ISO) is **unperformed**.
 - **Syscall ABI fix**: XNU `unix_syscall64` writes `rdx` on return;
   `libcheater`'s `cheater_syscall6` now loads its third argument into `rdx`
   inside the assembly and declares `rdx` clobbered (previously an earlier
@@ -72,7 +89,8 @@ Last updated: 2026-12-19.
 - **Host tests pass** (`make test`): binary format including `velocityd`, CRI
   asset headers/sizes, patch 0019 applied, shell built-ins, host file access,
   `cheaterfetch`, CheaterFS archive format, archive contents with Velocity,
-  and the host-side layout preview in `tools/velocity-preview/`.
+  the host-side layout preview in `tools/velocity-preview/`, and (when the ISO
+  exists) `scripts/mkiso.py --verify build/image/cheater-os.iso`.
 - Raw HFS+ root image still built (`build/rootfs.img`, 64 MB) for the future
   HFS+ root path; it is not what the current ESP boots.
 - Branding: canonical leaping-jaguar logo, wordmark, boot logo, system icon,
@@ -108,6 +126,9 @@ Last updated: 2026-12-19.
   the shell and desktop are single-threaded and do not use them.
 - **XNU 11215 (modern)**: private KDK `TrustCache/API.h` / TXM. XNU 8020
   chosen.
+- **VirtualBox VM execution**: VirtualBox and `VBoxManage` are not installed on
+  the build host. The ISO was executed under QEMU/OVMF instead; VirtualBox
+  firmware/GOP behaviour remains unverified here.
 
 ## Artifacts
 
@@ -121,6 +142,9 @@ Last updated: 2026-12-19.
 | HFS+ root image | `build/rootfs.img` | Built, not yet mountable by this kernel |
 | Loader | `build/bootloader/BOOTX64.EFI` | Built, PE32+ EFI |
 | ESP image | `build/image/esp.img` | Built, boots to Velocity desktop + Cheater shell under OVMF |
+| Bootable UEFI ISO | `build/image/cheater-os.iso` | Built (49 MB, EFI-only), boots to Velocity desktop under QEMU/OVMF from `-cdrom`; VirtualBox run not performed |
+| El Torito ESP image | `build/image/iso-esp.img` | 28 MB FAT16 embedded in the ISO catalog entry |
+| ISO boot session | `build/logs/qemu-iso-serial.log`, `build/logs/iso-smoke-desktop.png` | XNU -> mockfs -> `/dev/fb0` + `/dev/input0` -> `velocityd` desktop from the ISO; `make iso-smoke` passes |
 | Serial shell boot log | `build/logs/qemu-boot26.out` | XNU -> mockfs -> PID 1 -> shell session |
 | GUI boot session | `build/logs/qemu-gui-serial.log` | XNU -> mockfs -> `/dev/fb0` + `/dev/input0` -> `velocityd` ready |
 | GUI screenshots | `build/logs/gui-01-*.png` .. `gui-21-*.png` | 21 real framebuffer captures from the passing smoke test |
@@ -131,10 +155,13 @@ Last updated: 2026-12-19.
 ## Next actions
 
 1. Make GitHub authentication available and push the latest work (patch 0019,
-   libcheater, cgfx, Velocity desktop, tests and docs).
-2. Move toward a real kext set (corecrypto, pthread, ACPI platform expert,
+   libcheater, cgfx, Velocity desktop, ISO builder, tests and docs).
+2. On a host with VirtualBox, boot `build/image/cheater-os.iso` in an EFI VM
+   (2048 MB, 1 CPU, optical drive first) and record the result and GOP mode
+   in `docs/TEST_RESULTS.md`; this host only executed the QEMU/OVMF path.
+3. Move toward a real kext set (corecrypto, pthread, ACPI platform expert,
    storage/HFS+) and SMP bring-up.
-3. Add damage-based partial redraw, double buffering and a compositor client
+4. Add damage-based partial redraw, double buffering and a compositor client
    protocol; measure frame rate outside TCG.
-4. Add a minimal libc and standalone utilities on top of `libcheater`.
-5. Record every result in `docs/TEST_RESULTS.md` and update this file.
+5. Add a minimal libc and standalone utilities on top of `libcheater`.
+6. Record every result in `docs/TEST_RESULTS.md` and update this file.

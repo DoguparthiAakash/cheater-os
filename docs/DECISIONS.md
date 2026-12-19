@@ -305,3 +305,54 @@ proves input reaches userspace and changes the display, at the cost of roughly
 2.2 s for a 630 px move under TCG. It is a test workaround, not a claim that
 the PS/2 path is lossless; a real interrupt-driven input stack remains future
 work.
+
+## D-022 — In-repo El Torito ISO writer with an EFI-only catalog
+
+**Decision:** Build `build/image/cheater-os.iso` with an in-repository
+Python writer (`scripts/mkiso.py`) plus a 28 MB FAT16 ESP image created by
+`hdiutil create -fs MS-DOS -layout NONE`, instead of relying on optical
+authoring tools that are absent. Use an EFI-only El Torito catalog: validation
+entry platform `0xEF`, then a bootable no-emulation initial/default entry whose
+16-bit sector count is the FAT image size in 512-byte sectors and whose
+`LoadRBA` is the embedded FAT image LBA. Do not add a BIOS entry, hybrid
+MBR/GPT or Rock Ridge.
+
+**Why:** This host has no `xorriso`, `mkisofs`, `genisoimage` or `mtools`, and
+`hdiutil makehybrid` rejected El Torito options (`Invalid El Torito options.
+Ignoring...`) even for a minimal tree. The El Torito sector count cannot
+describe an image above 65,535 x 512 bytes (<32 MiB); the payload is ~20.5 MB
+(16 MB kernel + 4.3 MB CheaterFS archive + loader), so a separate 28 MB
+`iso-esp.img` replaces the 128 MB `esp.img` inside the ISO. Platform `0xEF`
+with a bootable initial entry is the UEFI-spec form for an EFI-only medium and
+is accepted by EDK2's catalog scan (used by OVMF and VirtualBox's EFI
+firmware).
+
+**Consequence:** The ISO booted from QEMU's `-cdrom` to the Velocity desktop
+in 29.7-30.7 s under TCG (`make iso-smoke`). Legacy PC-BIOS/BIOS-only optical
+boot does not work by design. `scripts/mkiso.py` implements only the ISO 9660
+/ Joliet subset this payload needs (primary and Joliet trees, path tables,
+directory records, file extents, boot record/catalog); it is not a general
+ISO mastering tool. The 128 MB `esp.img` remains for the QEMU disk path.
+
+## D-023 — Fresh NVRAM and a separate ISO smoke test; VirtualBox documented but unverified
+
+**Decision:** `scripts/iso-smoke.py` (`make iso-smoke`) always copies QEMU's
+pristine `edk2-i386-vars.fd` to `/tmp/cheater-iso-vars.fd`, boots
+`build/image/cheater-os.iso` with `-cdrom ... -boot d -net none`, checks the
+serial markers and saves a 1280x800 framebuffer screendump as
+`build/logs/iso-smoke-desktop.png`. VirtualBox GUI and `VBoxManage` setup are
+documented in `docs/BOOT.md` and the ISO's `README.TXT`, and explicitly
+labelled unverified on this host.
+
+**Why:** The first optical attempt reused `build/image/OVMF_VARS.fd`, whose
+saved boot order came from earlier ESP-disk boots, and OVMF fell through to
+PXE even though the ISO catalog was valid. Starting from a pristine variable
+store made the optical boot deterministic. VirtualBox is not installed on the
+build host, so claiming a VirtualBox test would violate the project's
+evidence rule.
+
+**Consequence:** Every ISO boot test starts with a clean boot order and takes
+about 30 s under TCG; logs go to `build/logs/qemu-iso-serial.log`,
+`build/logs/iso-smoke.log` and `build/logs/iso-smoke-desktop.png`. A host with
+VirtualBox still needs to run the documented EFI VM setup and record the
+result; VirtualBox's GOP framebuffer mode is likewise unmeasured.

@@ -19,21 +19,25 @@ Build-host tools:
 ## Build-host tools
 
 No additional dependencies were introduced for the CheaterFS root or the
-desktop: the archive packer (`scripts/mkcheaterfs.py`) and the CRI asset
-generator (`scripts/mkassets.py`) use only the Python 3 standard library; the
-kernel parser (patch 0018) and framebuffer/input driver (patch 0019) are built
-into XNU; cgfx and Velocity build with the existing Command Line Tools
-`clang`/`ld` and no external libraries. `scripts/gui-smoke.py` uses Python 3
-stdlib sockets/subprocess and the installed QEMU monitor; `sips` is used only
-by the optional host preview. The host QEMU target uses `-smp 1` and
-`-cpu Haswell` by default (see `docs/DECISIONS.md` D-014).
+desktop or ISO: the archive packer (`scripts/mkcheaterfs.py`), the CRI asset
+generator (`scripts/mkassets.py`) and the ISO writer (`scripts/mkiso.py`) use
+only the Python 3 standard library; `hdiutil` (built into macOS) creates the
+FAT16 ESP images. No `xorriso`, `mkisofs`, `genisoimage` or `mtools` package
+is needed. The kernel parser (patch 0018) and framebuffer/input driver (patch
+0019) are built into XNU; cgfx and Velocity build with the existing Command
+Line Tools `clang`/`ld` and no external libraries. `scripts/gui-smoke.py` and
+`scripts/iso-smoke.py` use Python 3 stdlib sockets/subprocess and the installed
+QEMU monitor; `sips` is used only by the optional host preview and to convert
+screendump PPMs to PNG. The host QEMU target uses `-smp 1` and `-cpu Haswell`
+by default (see `docs/DECISIONS.md` D-014).
 
 | Tool | Source | Notes |
 |---|---|---|
 | clang / ld / mig | Xcode Command Line Tools | Apple clang 17 |
 | Python 3 | macOS | Build scripts |
 | QEMU | Homebrew, 11.1.4 | Emulator |
-| OVMF/EDK2 | QEMU installation | `edk2-x86_64-code.fd` |
+| OVMF/EDK2 | QEMU installation | `edk2-x86_64-code.fd` / `edk2-i386-vars.fd` (fresh copy for ISO tests) |
+| hdiutil | macOS | FAT16 ESP image creation (`make image`, `make iso`) |
 | CMake | Homebrew | Loader build |
 | LLVM (`ld.lld`, `objcopy`) | Homebrew | ELF link and PE conversion |
 

@@ -605,3 +605,104 @@ Verified checks (41 `[ok]` lines):
 - No HFS+ root, corecrypto/pthread/ACPI/storage kexts, SMP or networking.
 - `/dev/fb0` and `/dev/input0` are mode 0666 bring-up devices. See
   `docs/KNOWN_ISSUES.md` items 24-29.
+
+## 2026-12-20 — Bootable UEFI ISO (VirtualBox/QEMU) and QEMU optical boot
+
+### ISO build
+
+```sh
+make iso
+```
+
+Result: **PASS** (exit 0). Log: `build/logs/iso-build.log` (host build
+output). `make iso` rebuilt the staged ESP payload and produced:
+
+```
+ISO built and verified: build/image/cheater-os.iso
+  size:        50966528 bytes (24886 x 2048)
+  boot catalog LBA 30, EFI image LBA 10550 (57344 x 512 bytes, FAT label 'CHEATER')
+build/image/cheater-os.iso: ISO 9660 CD-ROM filesystem data 'CHEATER_OS' (bootable)
+```
+
+The El Torito EFI System Partition is `build/image/iso-esp.img`, a 28 MB
+FAT16 image created with `hdiutil create -fs MS-DOS -layout NONE` containing
+`EFI/BOOT/BOOTX64.EFI`, `EFI/BOOT/kernel`, `EFI/BOOT/boot-args.txt` and
+`ramdisk.img`. `scripts/mkiso.py` wrote the ISO 9660 primary tree, Joliet
+tree, path tables, Boot Record Volume Descriptor, boot catalog and embedded
+FAT image. Catalog layout after switching to the UEFI-spec EFI-only form:
+validation entry header `0x01`, platform `0xEF`, sum-to-zero checksum and
+`0x55AA`; initial/default entry bootable `0x88`, no emulation, sector count
+`57344` (512-byte sectors) and LoadRBA `10550`. `scripts/mkiso.py --verify`
+re-checks the descriptors, checksum, platform and FAT bootsector. The ISO is
+EFI-only; no legacy PC-BIOS entry exists.
+
+Why this builder: the host has no `xorriso`, `mkisofs`, `genisoimage` or
+`mtools`, and `hdiutil makehybrid` rejected El Torito options on this system
+(`Invalid El Torito options. Ignoring...`) without writing a Boot Record.
+`hdiutil makehybrid` was not used.
+
+### QEMU/OVMF optical boot + desktop screendump
+
+```sh
+python3 scripts/iso-smoke.py
+```
+
+Result: **PASS** — real XNU booted from `build/image/cheater-os.iso` attached
+as QEMU's `-cdrom` (not from `esp.img`), with `-machine q35 -m 2048 -smp 1
+-cpu Haswell -net none -no-reboot` and a pristine copy of
+`/usr/local/share/qemu/edk2-i386-vars.fd` in `/tmp/cheater-iso-vars.fd`.
+Boot + Velocity desktop ready in **29.7 s** under TCG.
+
+```
+Booting build/image/cheater-os.iso from optical drive...
+  [ok] ISO booted to Velocity desktop in 29.7s
+  [ok] serial marker: BSD root: md0
+  [ok] serial marker: cheaterfb: /dev/fb0 1280x800 stride 5120 depth 32
+  [ok] serial marker: cheaterinput: /dev/input0 PS/2 ready
+  [ok] serial marker: cheater-init: starting /usr/bin/velocityd
+  [ok] serial marker: velocityd: Velocity desktop ready (1280x800 XRGB
+  [ok] serial marker: cheater-init: starting /bin/csh-cheater
+  [ok] serial: no kernel panic / velocityd error
+  [ok] framebuffer 1280x800 screendump -> build/logs/iso-smoke-desktop.png
+ISO smoke test passed.
+```
+
+The command was then rerun through the Makefile target:
+
+```sh
+make iso-smoke
+```
+
+Result: **PASS**, ISO rebuilt and booted to Velocity desktop in **30.7 s**,
+same markers and screendump checks. Output: `build/logs/iso-smoke.log`.
+Serial log: `build/logs/qemu-iso-serial.log`; QEMU stderr:
+`build/logs/qemu-iso-stderr.log`. The captured framebuffer (1280x800, 32-bit
+XRGB) shows the leaping-cheater wallpaper, Welcome window and focused
+Terminal window with startup text, top bar and dock, identical in layout to
+the validated ESP screenshot; checks confirm the focused titlebar pixel
+`(800,101) == (37,42,54)`, a non-black wallpaper pixel and a non-blank frame.
+
+One debugging detail worth recording: the first optical attempt with a stale
+variable store fell through to PXE. A fresh OVMF variable-store copy then
+booted the ISO to the desktop; `scripts/iso-smoke.py` therefore always copies
+`edk2-i386-vars.fd` fresh rather than reusing `build/image/OVMF_VARS.fd`.
+
+### Host tests including ISO verification
+
+```sh
+make test
+```
+
+Result: **PASS** (exit 0). Same checks as the 2026-12-19 host run, plus
+`[pass] build/image/cheater-os.iso (ISO 9660 + El Torito EFI catalog)` via
+`scripts/mkiso.py --verify`. Log: `build/logs/test10.log`.
+
+### VirtualBox status
+
+**Not run — VirtualBox is not installed on this host.** `VBoxManage` and
+`VirtualBox` are absent, so no VirtualBox boot result or screenshot is
+claimed. The EFI-only ISO and the VirtualBox EFI setup (`--firmware efi`,
+2048 MB RAM, 1 CPU, optical drive attached, Optical first in boot order) are
+documented in `docs/BOOT.md`; the QEMU/OVMF run above is the available
+verification of the El Torito image. VirtualBox's own GOP mode and firmware
+behaviour remain unverified until tested on a host with VirtualBox.

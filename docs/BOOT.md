@@ -2,8 +2,12 @@
 
 ## Firmware and media
 
-The first target is QEMU with OVMF/EDK2 x86_64 firmware. No host disk, host
-EFI variable store or host boot loader is touched.
+The first target is QEMU with OVMF/EDK2 x86_64 firmware. The same payload is
+also packaged as a bootable EFI-only ISO (`build/image/cheater-os.iso`) for
+virtual optical drives; the intended VirtualBox VM setup is documented below.
+VirtualBox is not installed on the build host, so the recorded boot evidence
+is from QEMU/OVMF (the ISO smoke test). No host disk, host EFI variable store
+or host boot loader is touched.
 
 Media layout:
 
@@ -87,6 +91,115 @@ bring-up driver (`ml_set_max_cpus(1)`); override with `QEMU_SMP=<n>` only
 after secondary-CPU startup exists. The default CPU is `Haswell`; override
 with `QEMU_CPU`.
 
+## Optical ISO (VirtualBox and QEMU)
+
+`make iso` builds `build/image/cheater-os.iso` (49 MB, 24,886 x 2048-byte
+sectors in the verified build) from the staged ESP payload:
+
+```
+cheater-os.iso (ISO 9660 primary + Joliet)
+├── sector 16       Primary Volume Descriptor
+├── sector 17       Boot Record Volume Descriptor ("EL TORITO SPECIFICATION")
+├── sector 18       Joliet Supplementary Volume Descriptor
+├── sector 30       El Torito boot catalog
+│                   ├── validation entry: header 0x01, platform 0xEF (EFI),
+│                   │   checksum word, key 0x55 0xAA
+│                   └── initial/default entry: bootable 0x88, no emulation,
+│                       SectorCount = 57344 (28 MB in 512-byte sectors),
+│                       LoadRBA = start of the FAT ESP image
+├── ISO 9660 tree   EFI/BOOT/BOOTX64.EFI, EFI/BOOT/kernel,
+│                   EFI/BOOT/boot-args.txt, ramdisk.img, README.TXT
+└── El Torito ESP   28 MB FAT16 image (build/image/iso-esp.img) holding
+                    EFI/BOOT/BOOTX64.EFI, EFI/BOOT/kernel,
+                    EFI/BOOT/boot-args.txt and ramdisk.img
+```
+
+The embedded ESP image is 28 MB rather than the 128 MB `esp.img` because the
+El Torito sector count is a 16-bit count of 512-byte sectors, so an EFI boot
+image must be below 32 MiB (65,535 sectors). The payload itself is about
+20.5 MB (16 MB kernel + 4.3 MB CheaterFS archive + 130 KB loader), so 28 MB
+FAT16 has room for it. `scripts/mkiso.py` writes the ISO descriptors, path
+tables, directory records and catalog directly because this host has no
+`xorriso`/`mkisofs` and `hdiutil makehybrid` ignores El Torito options. It is
+an EFI-only catalog (platform `0xEF` in the validation entry, bootable initial
+entry); legacy PC-BIOS boot is not supported.
+
+### VirtualBox
+
+VirtualBox was **not installed on the build host**, so these steps are the
+intended setup and have not been executed here. The verified EFI boot path is
+QEMU/OVMF below and the VirtualBox EFI firmware uses the same EDK2 El Torito
+concept (it scans the catalog for a bootable `0x88` no-emulation entry).
+
+GUI steps:
+
+1. Create a VM with type **Other/Unknown (64-bit)**.
+2. System > Motherboard: enable **EFI** (disable Secure Boot if shown); set
+   base memory to **2048 MB or more** and CPU count to **1** (the platform
+   expert is UP-only; SMP > 1 is not supported yet).
+3. Storage: attach `build/image/cheater-os.iso` to the virtual optical drive
+   (IDE/SATA optical, not a hard disk). Remove or leave empty any virtual hard
+   disk; set System > Motherboard > Boot Order so **Optical** is first.
+4. Display: VMSVGA with 2D/3D acceleration off is fine. Cheater OS uses the
+   UEFI GOP linear framebuffer; `velocityd` accepts 32-bit XRGB modes up to
+   1280x800 (1280x800 is the QEMU-verified mode). VirtualBox's default GOP mode
+   has not been observed on this host.
+5. Optionally enable Serial Ports > COM1 (port `0x3F8`, 115200 baud) to log
+   kernel messages.
+6. Start the VM. Click inside the window to capture PS/2 keyboard and mouse.
+   Expected serial markers are listed under "Boot arguments" below.
+
+`VBoxManage` equivalent (run from the repository root; adapt the VM name and
+VirtualBox version if needed):
+
+```sh
+cd /path/to/cheater-os
+VBoxManage createvm --name "Cheater OS" --ostype Other_64 --register
+VBoxManage modifyvm "Cheater OS" --firmware efi --memory 2048 --cpus 1 \
+    --vram 16 --graphicscontroller vmsvga --accelerate3d off \
+    --boot1 dvd --boot2 none --boot3 none --boot4 none --nic1 none
+VBoxManage storagectl "Cheater OS" --name IDE --add ide --controller PIIX4
+VBoxManage storageattach "Cheater OS" --storagectl IDE --port 1 --device 0 \
+    --type dvddrive --medium "$PWD/build/image/cheater-os.iso"
+VBoxManage startvm "Cheater OS"
+# Later, remove the VM and its files:
+VBoxManage unregistervm "Cheater OS" --delete
+```
+
+The ISO is EFI-only: selecting a legacy BIOS VM will not boot it.
+
+### QEMU/OVMF
+
+`make iso-smoke` (`scripts/iso-smoke.py`) automates the verified test:
+
+```sh
+make iso
+python3 scripts/iso-smoke.py    # or: make iso-smoke
+```
+
+It copies a pristine `edk2-i386-vars.fd` to `/tmp/cheater-iso-vars.fd`, boots
+with `-machine q35 -m 2048 -smp 1 -cpu Haswell`, `-cdrom
+build/image/cheater-os.iso -boot d`, `-net none`, a file serial log and a QEMU
+monitor socket, waits for the Velocity ready marker, then requests a 1280x800
+screendump. Result on 2026-12-20: **PASS**, ISO booted to the Velocity desktop
+in **29.7-30.7 s** across two runs under TCG, all serial markers present, and
+`build/logs/iso-smoke-desktop.png` shows the Welcome and focused Terminal
+windows over the wallpaper. Manual equivalent:
+
+```sh
+cp /usr/local/share/qemu/edk2-i386-vars.fd /tmp/ovmf-iso-vars.fd
+qemu-system-x86_64 \
+  -machine q35 -m 2048 -smp 1 -cpu Haswell \
+  -drive if=pflash,format=raw,readonly=on,file=/usr/local/share/qemu/edk2-x86_64-code.fd \
+  -drive if=pflash,format=raw,file=/tmp/ovmf-iso-vars.fd \
+  -cdrom build/image/cheater-os.iso -boot d \
+  -display none -serial stdio -net none -no-reboot
+```
+
+Use a fresh variable store for optical boots: `build/image/OVMF_VARS.fd` may
+have been written during earlier ESP-disk runs and carry a boot order that no
+longer tries the DVD, in which case OVMF falls through to PXE/network boot.
+
 ## Expected milestones
 
 | Milestone | Evidence in `build/logs/qemu-boot26.out` |
@@ -100,6 +213,7 @@ with `QEMU_CPU`.
 | Shell | `Cheater Shell 0.1.0` banner and `cheater:/$` prompt; `uname`, `ls`, `cat`, `cheaterfetch` produce real output |
 | Framebuffer/input | `cheaterfb: /dev/fb0 1280x800 stride 5120 depth 32`, `cheaterinput: /dev/input0 PS/2 ready` |
 | Velocity desktop | `velocityd: Velocity desktop ready (1280x800 XRGB, /dev/fb0 + /dev/input0)`; `build/logs/gui-*.png` screenshots; full GUI smoke 21/21 checks pass |
+| Optical ISO | `build/image/cheater-os.iso` boots via `-cdrom` to the same serial markers and desktop screendump (`build/logs/iso-smoke-desktop.png`); VirtualBox run unperformed (not installed) |
 
 Each row is true only because the corresponding serial output was captured in
 `docs/TEST_RESULTS.md`. The real XNU kernel boots under QEMU/OVMF into the

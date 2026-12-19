@@ -8,6 +8,9 @@
 - For booting: QEMU and OVMF/EDK2 firmware.
 - For the UEFI loader: CMake, GNU-EFI, an ELF linker (`ld.lld`) and
   `objcopy` with EFI support.
+- `hdiutil` (built into macOS) to create the FAT16 ESP images; Python 3
+  writes the ISO image itself (`scripts/mkiso.py`), so no `xorriso`/`mkisofs`
+  package is required.
 
 `make doctor` reports exactly what is present. It never installs anything.
 
@@ -25,7 +28,9 @@ make desktop
 make rootfs
 make bootloader
 make image
-make run    # optional: boot in QEMU/OVMF
+make iso          # optional: build/image/cheater-os.iso for VirtualBox/QEMU
+make iso-smoke    # optional: boot the ISO in QEMU/OVMF and screenshot
+make run          # optional: boot in QEMU/OVMF
 ```
 
 Artifacts:
@@ -40,7 +45,10 @@ Artifacts:
 | `build/mockfs.img` | CheaterFS archive packed from the staged root (mockfs root, copied to the ESP as `ramdisk.img`) |
 | `build/rootfs.img` | raw HFS+ root image (built for the future HFS+ path; not booted yet) |
 | `build/bootloader/BOOTX64.EFI` | UEFI loader |
-| `build/image/esp.img` | FAT ESP image for QEMU |
+| `build/image/esp.img` | FAT ESP image for QEMU (128 MB) |
+| `build/image/iso-tree/` | staged ISO 9660 filesystem tree (ESP payload + `README.TXT`) |
+| `build/image/iso-esp.img` | 28 MB FAT16 ESP image embedded in the El Torito entry |
+| `build/image/cheater-os.iso` | bootable UEFI-only ISO 9660 + Joliet image (about 49 MB) |
 
 ## Targets
 
@@ -58,6 +66,8 @@ Artifacts:
 | `graphics` | Build the Cheater Graphics renderer and 8x16 font |
 | `desktop` | Build the Velocity desktop binary and CRI assets |
 | `image` | Assemble the UEFI ESP image |
+| `iso` | Build the bootable UEFI-only ISO (`build/image/cheater-os.iso`) |
+| `iso-smoke` | Boot the ISO in QEMU/OVMF, verify serial markers + desktop screendump |
 | `run` | Boot the image in QEMU |
 | `debug` | Boot with a GDB stub |
 | `test` | Host-side tests |
@@ -229,6 +239,55 @@ of the OS image) that links the desktop modules against a small shim and
 renders PPM/PNG states for layout iteration. `make test` runs it and checks its
 output.
 
+## Bootable ISO
+
+```sh
+make iso          # depends on image; writes build/image/cheater-os.iso
+make iso-smoke    # QEMU/OVMF boot from the ISO + framebuffer screendump
+```
+
+`scripts/build-iso.sh` copies the staged ESP payload into
+`build/image/iso-tree/`, adds a `README.TXT` with VirtualBox setup notes,
+creates a 28 MB FAT16 ESP image (`build/image/iso-esp.img`, `hdiutil
+create -fs MS-DOS -layout NONE`) holding `EFI/BOOT/BOOTX64.EFI`,
+`EFI/BOOT/kernel`, `EFI/BOOT/boot-args.txt` and `ramdisk.img`, then calls
+`scripts/mkiso.py`. The size is 28 MB rather than 128 MB because an El Torito
+sector count is a 16-bit count of 512-byte sectors (the FAT image must stay
+below 32 MiB); it comfortably holds the 16 MB kernel, 4.3 MB CheaterFS
+archive, loader and FAT tables.
+
+`scripts/mkiso.py` exists because this host has no `xorriso`, `mkisofs`,
+`genisoimage` or `mtools`, and macOS's `hdiutil makehybrid` rejects
+El Torito options (`Invalid El Torito options. Ignoring...`) even for a
+minimal tree. The script writes:
+
+- ISO 9660 Primary Volume Descriptor, Joliet Supplementary Volume Descriptor,
+  path tables, directory records and file data for `iso-tree/` (so the ISO
+  filesystem itself carries the same payload, `README.TXT` included);
+- a Boot Record Volume Descriptor at sector 17 with
+  `EL TORITO SPECIFICATION` and the boot catalog LBA (sector 30);
+- a one-sector boot catalog whose validation entry has platform `0xEF`
+  (EFI), sum-to-zero 16-bit checksum and `55 AA` key, and whose bootable
+  initial/default entry is no-emulation with `SectorCount = image bytes /
+  512` and `LoadRBA = iso-esp.img LBA`.
+
+This is the UEFI-spec El Torito layout for an EFI-only boot CD (platform
+`0xEF` in the validation entry, initial bootable entry). It is deliberately
+**not** dual BIOS+EFI; legacy PC-BIOS is unsupported. `scripts/mkiso.py
+--verify build/image/cheater-os.iso` re-checks the descriptors, catalog
+checksum, platform ID and embedded FAT bootsector, and `make test` runs that
+check when the ISO exists.
+
+`make iso-smoke` (`scripts/iso-smoke.py`) boots the ISO as QEMU's `-cdrom`
+with a fresh `/usr/local/share/qemu/edk2-i386-vars.fd` copy (a stale NVRAM
+variable store from an ESP-disk boot may keep an old boot order and skip the
+DVD), waits for the `velocityd` ready marker, grabs a 1280x800 screendump and
+checks the desktop pixels. It writes `build/logs/qemu-iso-serial.log`,
+`build/logs/qemu-iso-stderr.log` and `build/logs/iso-smoke-desktop.png`.
+The verified QEMU result is recorded in `docs/TEST_RESULTS.md`; VirtualBox
+instructions are in `docs/BOOT.md`, and VirtualBox itself was not available on
+this host so it has not been run here.
+
 ## Cleaning
 
 `make clean` removes kernel, userspace, rootfs, graphics, assets, preview and
@@ -265,7 +324,9 @@ current ESP boots.
 ## Booting
 
 `make run` boots `build/image/esp.img` under QEMU/OVMF with `-smp 1` by
-default. XNU starts secondary CPUs from the platform expert's ACPI driver;
+default. `make iso` builds the optical-disc equivalent for VirtualBox or
+QEMU (`-cdrom build/image/cheater-os.iso -boot d`, with a fresh OVMF variable
+store); see "Bootable ISO" above. XNU starts secondary CPUs from the platform expert's ACPI driver;
 `CheaterPlatformExpert` is a bring-up stub and does not bring APs up, so
 `ml_wait_max_cpus()` would wait forever with SMP > 1. Set `QEMU_SMP=<n>` to
 override once AP startup exists. The default CPU is `Haswell`; `QEMU_CPU`

@@ -13,6 +13,8 @@ when its evidence is recorded in `docs/TEST_RESULTS.md`.
 - [x] Build the UEFI loader
 - [x] Assemble the ESP image
 - [x] Boot XNU in QEMU and capture serial output
+- [x] Build a bootable EFI-only ISO (`build/image/cheater-os.iso`) and verify
+  optical-drive boot + desktop screendump under QEMU/OVMF (`make iso-smoke`)
 
 ## Phase 1 — First boot (complete)
 
@@ -34,6 +36,8 @@ when its evidence is recorded in `docs/TEST_RESULTS.md`.
 - [ ] Basic user management
 - [ ] Real ACPI platform expert and loadable kexts (corecrypto, pthread,
   storage, HFS+) to retire the bring-up patches
+- [ ] Validate `build/image/cheater-os.iso` in VirtualBox's EFI firmware
+  (setup documented; VirtualBox absent on the build host, so unverified)
 
 ## Phase 3 — Graphics (first desktop delivered; hardening ongoing)
 

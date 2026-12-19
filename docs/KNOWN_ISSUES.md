@@ -139,3 +139,19 @@ This file lists real, current limitations. It is not a wish list.
     No `gh` CLI, SSH key or stored HTTPS credential is available on the host.
 34. **Some documents describe target state, not implemented state.** The
     `PROGRESS`, `TEST_RESULTS` and `KNOWN_ISSUES` files are the source of truth.
+
+## ISO and VirtualBox
+
+35. **The bootable ISO is EFI-only.** `build/image/cheater-os.iso` has an El
+    Torito validation entry with platform `0xEF` and one bootable
+    no-emulation initial entry pointing at the embedded FAT16 ESP image. It
+    has no PC-BIOS boot image or hybrid MBR/GPT, so legacy BIOS VMs, BIOS
+    boot order and optical-boot code that only understands platform `0x00`
+    will not boot it. Secure Boot must remain disabled.
+36. **VirtualBox itself was not tested.** VirtualBox and `VBoxManage` are not
+    installed on the build host. The ISO was booted and screenshotted under
+    QEMU/OVMF (`make iso-smoke`), which shares the EDK2 El Torito concept but
+    is not VirtualBox's firmware. The documented `--firmware efi` setup,
+    optical attachment and boot order have not been executed. VirtualBox's
+    GOP framebuffer mode is also unmeasured; `velocityd` accepts 32-bit XRGB
+    modes up to 1280x800, but only 1280x800 under QEMU/OVMF is verified.

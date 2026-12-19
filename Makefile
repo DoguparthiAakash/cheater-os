@@ -23,7 +23,7 @@ XNU_MAKE_ENV = \
 	PYTHON=$(PYTHON)
 
 .PHONY: all doctor fetch toolchain configure kernel bootloader userspace \
-        rootfs drivers graphics desktop image run debug test clean distclean help
+        rootfs drivers graphics desktop image iso iso-smoke run debug test clean distclean help
 
 all: doctor fetch toolchain configure kernel
 
@@ -41,6 +41,8 @@ help:
 	@echo "  desktop     build the Velocity desktop compositor and CRI assets"
 	@echo "  rootfs      stage the root filesystem and build its image"
 	@echo "  image       assemble an EFI system image for QEMU"
+	@echo "  iso         build a bootable UEFI ISO for VirtualBox/QEMU"
+	@echo "  iso-smoke   boot the ISO in QEMU/OVMF and screenshot the desktop"
 	@echo "  run         boot the QEMU/OVMF image (needs QEMU)"
 	@echo "  debug       boot QEMU with a GDB stub"
 	@echo "  test        run host-side tests"
@@ -107,6 +109,12 @@ desktop:
 
 image: rootfs bootloader
 	@bash scripts/build-image.sh
+
+iso: image
+	@bash scripts/build-iso.sh
+
+iso-smoke: iso
+	@$(PYTHON) scripts/iso-smoke.py
 
 run: image
 	@bash scripts/run-qemu.sh run

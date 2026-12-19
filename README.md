@@ -34,14 +34,18 @@ only after a command has actually been run. See `docs/PROGRESS.md`,
 | Userspace / PID 1 / shell | Built as static Mach-O; running under Cheater in QEMU (boot 26; GUI smoke boot) |
 | UEFI bootloader | **Built** — `build/bootloader/BOOTX64.EFI` (PE32+ EFI) |
 | EFI system image | **Built** — `build/image/esp.img` (128 MB FAT16) |
+| Bootable UEFI ISO | **Built** — `build/image/cheater-os.iso` (49 MB, ISO 9660 + Joliet, El Torito EFI entry from a 28 MB FAT16 ESP image; EFI-only) |
+| ISO QEMU/OVMF boot | **PASS** — `make iso-smoke`: ISO booted from the optical drive to Velocity desktop in 29.7-30.7 s across two runs; all serial markers and a 1280x800 screendump (`build/logs/iso-smoke-desktop.png`) verified. VirtualBox is not installed on this host, so a VirtualBox run is unperformed |
 | QEMU boot | **PASS** — real XNU mounts a multi-file CheaterFS ramdisk via mockfs, runs `cheater-init` (PID 1), `velocityd` and `csh-cheater`; `uname`, `ls`, `cat /etc/cheater-release`, `cheaterfetch`, `echo`, `pwd`, `help`, `exit` verified |
 | Display + input driver | **Built in kernel** (patch 0019) — `/dev/fb0` 1280x800 32-bit XRGB framebuffer and `/dev/input0` polled PS/2 keyboard/mouse |
 | Cheater Graphics + Velocity | **PASS in QEMU** — `velocityd` compositor with Welcome, Terminal, Files, Settings and About windows; dock, top bar, desktop icons, dragging, minimize/maximize, live toggles |
 | QEMU GUI smoke test | **PASS** — `python3 scripts/gui-smoke.py`, 21 screenshots in `build/logs/gui-*.png`, serial log `build/logs/qemu-gui-serial.log` |
-| Host tests | **PASS** — `make test` (Mach-O binaries, CRI assets, patch 0019, shell built-ins, `cheaterfetch`, CheaterFS archive, desktop archive contents, host preview) |
+| Host tests | **PASS** — `make test` (Mach-O binaries, CRI assets, patch 0019, shell built-ins, `cheaterfetch`, CheaterFS archive, desktop archive contents, host preview, ISO catalog verification) |
 
 See `build/logs/qemu-boot26.out`, `build/logs/qemu-gui-serial.log`,
-`build/logs/gui-*.png` and `docs/TEST_RESULTS.md` for the verified sessions.
+`build/logs/gui-*.png`, `build/logs/qemu-iso-serial.log`,
+`build/logs/iso-smoke-desktop.png` and `docs/TEST_RESULTS.md` for the
+verified sessions.
 The root is currently a read-only CheaterFS archive parsed by extended mockfs;
 HFS+, real kexts (corecrypto/pthread/ACPI/storage) and SMP are not implemented
 yet. The desktop is a first-generation single-process compositor with
@@ -94,15 +98,25 @@ make desktop      # build velocityd and generate CRI assets
 make rootfs       # stage the root and pack the CheaterFS archive
 make bootloader   # build the GNU-EFI xnu-loader
 make image        # assemble the UEFI ESP image
+make iso          # build build/image/cheater-os.iso (UEFI-only, VirtualBox/QEMU)
+make iso-smoke    # boot the ISO in QEMU/OVMF and screenshot the desktop
 make run          # boot under QEMU/OVMF (or: make debug)
 make test         # run host-side checks that actually exist
 python3 scripts/gui-smoke.py  # boot QEMU, drive PS/2 input, verify pixels
 ```
 
 `make image` depends on `userspace`, `desktop` (which builds `graphics`) and
-`bootloader`, so the desktop is included in the ESP automatically. The GUI
-smoke test uses a private copy of the OVMF variable store and a QEMU monitor
-socket; it never touches host disks or host EFI state.
+`bootloader`, so the desktop is included in the ESP automatically. `make iso`
+reuses that payload, packs a 28 MB FAT16 ESP image for El Torito and writes
+`build/image/cheater-os.iso` with `scripts/mkiso.py` (ISO 9660 + Joliet with a
+platform `0xEF` El Torito boot catalog). The ISO is **EFI-only**; legacy
+PC-BIOS boot is not supported. VirtualBox setup (EFI firmware, 2048 MB RAM,
+1 CPU, ISO attached to the optical drive) and `VBoxManage` commands are in
+`docs/BOOT.md`. VirtualBox was not installed on the build host, so the
+recorded boot evidence is QEMU/OVMF (`make iso-smoke`); the same ISO is
+intended for VirtualBox's EFI firmware. Both smoke tests use a private copy
+of the OVMF variable store and a QEMU monitor socket; they never touch host
+disks or host EFI state.
 
 QEMU boot defaults to `-smp 1` and `-cpu Haswell` because the built-in
 platform expert is a UP-only bring-up driver and QEMU/TCG leaves the Skylake

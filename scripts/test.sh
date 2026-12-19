@@ -224,6 +224,19 @@ else
 fi
 
 echo
+echo "-- UEFI ISO image --"
+if [ -f "$ROOT/build/image/cheater-os.iso" ]; then
+    if python3 "$ROOT/scripts/mkiso.py" --verify "$ROOT/build/image/cheater-os.iso" >/dev/null; then
+        echo "[pass] build/image/cheater-os.iso (ISO 9660 + El Torito EFI catalog)"
+    else
+        echo "[fail] build/image/cheater-os.iso"
+        fail=1
+    fi
+else
+    echo "[skip] ISO not built (run 'make iso' to test it)"
+fi
+
+echo
 if [ "$fail" -ne 0 ]; then
     echo "Some tests failed."
     exit 1

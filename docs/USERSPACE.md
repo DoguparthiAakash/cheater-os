@@ -183,6 +183,13 @@ moves/clicks the PS/2 mouse through the QEMU monitor and validates the
 resulting framebuffer screenshots (`build/logs/gui-*.png`). It passed with 21
 screenshots on 2026-12-19; details are in `docs/TEST_RESULTS.md`.
 
+The optical-medium variant is `make iso-smoke` (`scripts/iso-smoke.py`): it
+boots `build/image/cheater-os.iso` as QEMU's `-cdrom` with a pristine OVMF
+variable store, waits for the same `velocityd` startup marker and saves the
+desktop framebuffer to `build/logs/iso-smoke-desktop.png`. It passed on
+2026-12-20 (29.7-30.7 s under TCG); VirtualBox itself was not installed on the
+build host.
+
 ## Next userspace milestones
 
 1. A minimal libc layer with `malloc`, `printf`, environment and errno.
