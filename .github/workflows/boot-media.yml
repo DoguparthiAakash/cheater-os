@@ -1,0 +1,192 @@
+name: Build boot media
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  velocity:
+    name: Velocity UEFI GUI - build, package, boot test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install firmware build and VM tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential binutils python3-pil mtools gdisk xorriso qemu-system-x86 qemu-utils ovmf
+      - name: Renderer regression tests (ASan and UBSan)
+        run: make test-velocity
+      - name: Compile and package EFI application
+        run: make media
+      - name: Include licenses and source provenance
+        run: |
+          mkdir -p build/artifacts/velocity/licenses/gnu-efi
+          cp LICENSE THIRD_PARTY_NOTICES sources.lock docs/VELOCITY_PREVIEW.md build/artifacts/velocity/
+          cp upstream/gnu-efi/LICENSE upstream/gnu-efi/licenses/* build/artifacts/velocity/licenses/gnu-efi/
+          cp assets/fonts/OFL-Inter.txt build/artifacts/velocity/licenses/
+      - name: Test UEFI ISO in QEMU
+        run: python3 scripts/smoke-media.py --mode velocity --output build/smoke/velocity build/artifacts/velocity/velocity-preview-x64.iso
+      - name: Test UEFI GPT IMG in QEMU
+        if: always()
+        run: |
+          test -f build/artifacts/velocity/velocity-preview-x64.img
+          python3 scripts/smoke-media.py --mode velocity --output build/smoke/velocity build/artifacts/velocity/velocity-preview-x64.img
+      - name: Test VirtualBox VDI in QEMU
+        if: always()
+        run: |
+          test -f build/artifacts/velocity/velocity-preview-x64.vdi
+          python3 scripts/smoke-media.py --mode velocity --output build/smoke/velocity build/artifacts/velocity/velocity-preview-x64.vdi
+      - name: Upload GUI boot evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: velocity-qemu-evidence
+          path: build/smoke/velocity/
+          if-no-files-found: ignore
+      - name: Upload GUI media only after successful boot tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: velocity-preview-x64
+          path: build/artifacts/velocity/
+          if-no-files-found: error
+  xnu-build:
+    name: XNU x86-64 kernel and userspace - compile
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode and inspect host
+        run: |
+          test "$(uname -m)" = x86_64
+          if [ -d /Applications/Xcode_16.4.app/Contents/Developer ]; then
+            sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+          fi
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+      - name: Check Xcode kernel toolchain
+        timeout-minutes: 5
+        run: |
+          xcrun --find clang
+          xcrun --find mig
+          if ! command -v unifdef; then
+            if tool=$(xcrun --find unifdef 2>/dev/null); then
+              dirname "$tool" >> "$GITHUB_PATH"
+            else
+              HOMEBREW_NO_AUTO_UPDATE=1 brew install unifdef
+            fi
+          fi
+      - name: Compile kernel (including exported headers)
+        run: |
+          mkdir -p build/logs
+          if make kernel JOBS=4 > build/logs/ci-kernel.log 2>&1; then
+            tail -n 20 build/logs/ci-kernel.log
+          else
+            echo "XNU compilation failed; full logs are attached as an artifact."
+            grep -E ':[0-9]+:[0-9]+: (fatal )?error:|^ld:|^clang: error:|^Undefined symbols|^make.*Error [0-9]' build/logs/ci-kernel.log | tail -n 40 || true
+            tail -n 40 build/logs/ci-kernel.log
+            exit 1
+          fi
+      - name: Compile self-contained userspace and stage mockfs payload
+        run: |
+          SKIP_IMAGE=1 make rootfs
+          mkdir -p build/xnu-payload/licenses
+          cp build/kernel/kernel.release build/mockfs.img build/xnu-payload/
+          cp LICENSE THIRD_PARTY_NOTICES sources.lock build/xnu-payload/licenses/
+          cp upstream/xnu-8020/APPLE_LICENSE build/xnu-payload/licenses/XNU-APPLE_LICENSE
+          cp upstream/libdispatch/LICENSE build/xnu-payload/licenses/libdispatch-LICENSE
+          cp upstream/libplatform/LICENSE build/xnu-payload/licenses/libplatform-LICENSE
+          file build/xnu-payload/kernel.release build/xnu-payload/mockfs.img
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xnu-compiled-kernel-and-init
+          path: build/xnu-payload/
+          if-no-files-found: error
+      - name: Upload compilation logs even if build fails
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xnu-build-logs
+          path: build/logs/
+          if-no-files-found: ignore
+  xnu-loader:
+    name: XNU UEFI loader - Linux cross-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ELF cross-tools
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm lld binutils cmake build-essential
+      - name: Compile pinned GNU-EFI and XNU loader
+        run: |
+          python3 scripts/fetch.py --component gnu_efi --component xnu_loader
+          bash scripts/build-bootloader.sh
+          mkdir -p build/xnu-loader-payload/licenses/gnu-efi
+          cp build/bootloader/BOOTX64.EFI build/xnu-loader-payload/
+          cp upstream/xnu-loader/LICENSE build/xnu-loader-payload/licenses/xnu-loader-LICENSE
+          cp upstream/gnu-efi/LICENSE upstream/gnu-efi/licenses/* build/xnu-loader-payload/licenses/gnu-efi/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xnu-compiled-uefi-loader
+          path: build/xnu-loader-payload/
+          if-no-files-found: error
+      - name: Upload loader compilation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xnu-loader-build-logs
+          path: build/logs/
+          if-no-files-found: ignore
+  xnu-media:
+    name: Experimental XNU - package and verify actual kernel boot
+    needs: [xnu-build, xnu-loader]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: xnu-compiled-kernel-and-init
+          path: build/xnu-kernel-stage
+      - uses: actions/download-artifact@v4
+        with:
+          name: xnu-compiled-uefi-loader
+          path: build/xnu-loader-stage
+      - name: Install image and VM tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mtools gdisk xorriso qemu-system-x86 qemu-utils ovmf
+      - name: Stage real XNU kernel, loader and PID 1
+        run: |
+          mkdir -p build/kernel build/bootloader build/image/licenses
+          cp build/xnu-kernel-stage/kernel.release build/kernel/kernel.release
+          cp build/xnu-kernel-stage/mockfs.img build/mockfs.img
+          cp build/xnu-loader-stage/BOOTX64.EFI build/bootloader/BOOTX64.EFI
+          cp -R build/xnu-kernel-stage/licenses/. build/image/licenses/
+          cp -R build/xnu-loader-stage/licenses/. build/image/licenses/
+          SKIP_IMAGE=1 RAMDISK_MODE=mockfs bash scripts/build-image.sh
+          python3 scripts/verify-image.py --require-xnu --json > build/image/validation.json
+          bash scripts/package-media.sh build/image/esp build/artifacts/xnu cheater-xnu-x64
+          cp -R build/image/licenses build/artifacts/xnu/
+          cp build/image/validation.json docs/BUILD_ARTIFACTS.md build/artifacts/xnu/
+      - name: Upload experimental XNU media (boot not yet certified)
+        uses: actions/upload-artifact@v4
+        with:
+          name: cheater-xnu-x64-experimental
+          path: build/artifacts/xnu/
+          if-no-files-found: error
+      - name: Observe XNU boot and require PID 1 prompt
+        run: |
+          python3 scripts/smoke-media.py --mode xnu --output build/smoke/xnu build/artifacts/xnu/cheater-xnu-x64.img
+      - name: Upload XNU boot evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xnu-qemu-evidence
+          path: build/smoke/xnu/
+          if-no-files-found: ignore

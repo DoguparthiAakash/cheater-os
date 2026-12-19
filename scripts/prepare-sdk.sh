@@ -22,6 +22,7 @@ fi
 if [ -f "$OUT/SDKSettings.plist" ] && [ "$FORCE" != "--force" ]; then
     echo "SDK copy already present: $OUT"
 else
+    mkdir -p "$(dirname "$OUT")"
     rm -rf "$OUT"
     echo "Copying SDK $REAL_SDK -> $OUT"
     cp -R "$REAL_SDK" "$OUT"

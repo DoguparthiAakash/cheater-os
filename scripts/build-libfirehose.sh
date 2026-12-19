@@ -68,9 +68,12 @@ ar rcs "$SDK/usr/local/lib/kernel/libfirehose_kernel.a" "$OUT/firehose_buffer.o"
 # header directory.  Apple's installed copy is preprocessed with KERNEL=1 and
 # OS_FIREHOSE_SPI=1 (see libdispatch's libfirehose_kernel.xcconfig), so do the
 # same rather than shipping a header that expands to nothing.
+status=0
 unifdef -DKERNEL=1 -DOS_FIREHOSE_SPI=1 \
     "$LDISP/os/firehose_buffer_private.h" \
-    > "$SDK/usr/local/include/kernel/os/firehose_buffer_private.h"
+    > "$SDK/usr/local/include/kernel/os/firehose_buffer_private.h" || status=$?
+# unifdef returns 1 when directives were removed successfully.
+[ "$status" -le 1 ] || exit "$status"
 
 echo "Built: $SDK/usr/local/lib/kernel/libfirehose_kernel.a"
 echo "Header: $SDK/usr/local/include/kernel/os/firehose_buffer_private.h"

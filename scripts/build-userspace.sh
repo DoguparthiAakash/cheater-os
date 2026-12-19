@@ -30,7 +30,12 @@ build_program() {
         -static -e _start "$OBJ/crt0.o" "$OBJ/runtime.o" "$OBJ/$name.o" -o "$BIN/$name"
 }
 
-build_program cheater-init  "$ROOT/userspace/init/init.c"
+# mockfs exposes only /sbin/launchd (PID 1); link a shell into it instead of
+# depending on /bin/csh-cheater being present on that minimal root filesystem.
+"$CC" "${CFLAGS[@]}" -Dmain=cheater_shell_main -c "$ROOT/userspace/shell/shell.c" -o "$OBJ/rescue-shell.o"
+"$CC" "${CFLAGS[@]}" -c "$ROOT/userspace/init/init.c" -o "$OBJ/cheater-init.o"
+"$LD" -arch x86_64 -platform_version macos 11.0 11.0 \
+    -static -e _start "$OBJ/crt0.o" "$OBJ/cheater-init.o" "$OBJ/rescue-shell.o" -o "$BIN/cheater-init"
 build_program csh-cheater   "$ROOT/userspace/shell/shell.c"
 build_program cheaterfetch  "$ROOT/userspace/cheaterfetch/cheaterfetch.c"
 

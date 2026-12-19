@@ -120,6 +120,9 @@ EOF
 chmod +x "$CLANG_ELF"
 
 # lld does not implement GNU ld's -no-warn-rwx-segments spelling.
+# The GNU-EFI script deliberately separates .dynamic from ELF RELRO sections.
+# This ELF is an intermediate only; firmware loads a converted PE/COFF image,
+# not an ELF program with a PT_GNU_RELRO dynamic-loader segment.
 LD_ELF="$TOOLCHAIN/bin/ld-elf"
 cat > "$LD_ELF" <<EOF
 #!/bin/bash
@@ -130,7 +133,7 @@ for a in "\$@"; do
         *) args+=("\$a") ;;
     esac
 done
-exec "$LD_LLD" "\${args[@]}"
+exec "$LD_LLD" -z norelro "\${args[@]}"
 EOF
 chmod +x "$LD_ELF"
 
