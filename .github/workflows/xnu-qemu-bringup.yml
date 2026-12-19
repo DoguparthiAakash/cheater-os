@@ -39,6 +39,9 @@ jobs:
           make userspace
           make rootfs
 
+      - name: Run host userspace and diagnostic tests
+        run: make test
+
       - name: Assemble EFI image
         run: make image
 
