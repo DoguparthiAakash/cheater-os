@@ -184,8 +184,8 @@ static inline long cheater_getdirentries64(int fd, void *buf, cheater_size_t n, 
 
 /* The reboot(2) "howto" values are stable Darwin ABI. */
 #define CHEATER_RB_AUTOBOOT 0x00000000
-#define CHEATER_RB_HALT     0x00000001
-#define CHEATER_RB_POWEROFF 0x00001000
+#define CHEATER_RB_HALT     0x00000008
+#define CHEATER_RB_POWEROFF CHEATER_RB_HALT
 
 static inline int cheater_reboot(int howto)
 { return (int)cheater_syscall1(CHEATER_SYS_reboot, howto); }

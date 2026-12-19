@@ -294,3 +294,14 @@ The patch leaves the TFO cookie context zeroed and returns an all-zero cookie
 while `g_crypto_funcs` is NULL, and rejects the `fastopenkey` sysctl with
 `ENODEV`. A real AES implementation should replace this once corecrypto is
 built into the kernel or loaded as a kext.
+
+### 0013 — mockfs node allocation and free types
+
+Enabling mockfs builds a previously unused path in XNU 8020. The GitHub Actions
+Intel Xcode kernel build failed at `mockfs_fsnode.c:157` because
+`kfree_type(mockfs_fsnode_t, fsnp)` specifies a pointer typedef, not the
+object type. The corresponding allocation also allocated only the pointer-sized
+object rather than the complete node. Allocate and free
+`struct mockfs_fsnode` explicitly. The typed allocator's compiler checks remain
+enabled. This change addresses the observed compiler error; a new kernel build
+and boot test must verify it.
