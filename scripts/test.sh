@@ -8,6 +8,10 @@ BIN="$ROOT/build/userspace/bin"
 echo "Cheater OS host tests"
 echo "====================="
 
+echo
+echo "-- Python diagnostic tests --"
+python3 -m unittest discover -s "$ROOT/tests" -p 'test_*.py' -v
+
 fail=0
 check() {
     local name="$1"; shift
