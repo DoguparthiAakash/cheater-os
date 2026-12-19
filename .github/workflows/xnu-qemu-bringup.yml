@@ -1,0 +1,110 @@
+name: XNU kernel and QEMU bring-up
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feature/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  xnu-qemu-bringup:
+    # XNU's build uses Apple's SDK, Mach-O tools and hdiutil.
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install build and emulator dependencies
+        run: |
+          brew install cmake llvm lld binutils qemu unifdef
+
+      - name: Configure tool paths
+        run: |
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix binutils)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix cmake)/bin" >> "$GITHUB_PATH"
+
+      - name: Inspect host
+        run: make doctor
+
+      - name: Build XNU kernel from a clean checkout
+        run: make kernel JOBS=4
+
+      - name: Build UEFI loader and userspace
+        run: |
+          make bootloader
+          make userspace
+          make rootfs
+
+      - name: Assemble EFI image
+        run: make image
+
+      - name: Boot QEMU and capture serial output
+        shell: bash
+        run: |
+          mkdir -p build/logs
+          python3 - <<'PY'
+          import os
+          import signal
+          import subprocess
+
+          with open("build/logs/ci-qemu-console.log", "w", encoding="utf-8") as output:
+              process = subprocess.Popen(
+                  ["bash", "scripts/run-qemu.sh", "run"],
+                  stdout=output,
+                  stderr=subprocess.STDOUT,
+                  start_new_session=True,
+              )
+              try:
+                  process.wait(timeout=90)
+              except subprocess.TimeoutExpired:
+                  os.killpg(process.pid, signal.SIGTERM)
+                  try:
+                      process.wait(timeout=10)
+                  except subprocess.TimeoutExpired:
+                      os.killpg(process.pid, signal.SIGKILL)
+                      process.wait()
+                  print("QEMU smoke window ended after 90 seconds; serial log retained.")
+              else:
+                  print(f"QEMU exited with status {process.returncode}.")
+          PY
+
+      - name: Require loader-to-kernel handoff and report boot stage
+        run: |
+          python3 scripts/bootlog.py build/logs/qemu-serial.log
+          python3 - <<'PY'
+          import json
+          import subprocess
+          import sys
+
+          raw = subprocess.check_output([
+              "python3", "scripts/bootlog.py",
+              "build/logs/qemu-serial.log", "--json"
+          ], text=True)
+          report = json.loads(raw)
+          if not report["milestones"]["loader_handoff"]:
+              print("QEMU did not record the UEFI-to-XNU handoff.")
+              sys.exit(1)
+          print(f"Observed boot stage: {report['stage']}")
+          print(f"Userspace reached: {report['reached_userspace']}")
+          if report["blocker"]:
+              print(f"Current blocker: {report['blocker']['kind']}")
+          PY
+
+      - name: Upload kernel, image and serial logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cheater-os-qemu-bringup
+          if-no-files-found: warn
+          path: |
+            build/logs/
+            build/kernel/kernel.release
+            build/bootloader/BOOTX64.EFI
+            build/image/esp.img
+            build/mockfs.img
