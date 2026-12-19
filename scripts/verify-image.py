@@ -23,8 +23,11 @@ def validate_efi(data: bytes) -> None:
     if len(data) < 0x40 or data[:2] != b'MZ':
         raise ValidationError('EFI loader has no DOS MZ header')
     pe_offset = struct.unpack_from('<I', data, 0x3C)[0]
-    if pe_offset > len(data) - 26 or data[pe_offset:pe_offset + 4] != b'PE\0\0':
+    if pe_offset < 64 or pe_offset > len(data) - 94 or data[pe_offset:pe_offset + 4] != b'PE\0\0':
         raise ValidationError('EFI loader has no valid PE signature')
+    optional_size, = struct.unpack_from('<H', data, pe_offset + 20)
+    if optional_size < 70 or pe_offset + 24 + optional_size > len(data):
+        raise ValidationError('EFI loader has a truncated optional header')
     machine, = struct.unpack_from('<H', data, pe_offset + 4)
     magic, = struct.unpack_from('<H', data, pe_offset + 24)
     if machine != 0x8664 or magic != 0x20B:

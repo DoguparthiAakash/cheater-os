@@ -19,7 +19,13 @@ die() {
 
 [ -f "$KERNEL" ] || die "kernel missing; run 'make kernel' first"
 [ -f "$LOADER" ] || die "bootloader missing; run 'make bootloader' first"
-[ -f "$ROOTFS" ] || die "root image missing; run 'make rootfs' first"
+case "${RAMDISK_MODE:-auto}" in
+    auto) if [ -f "$MOCKFS" ]; then RAMDISK="$MOCKFS"; else RAMDISK="$ROOTFS"; fi ;;
+    mockfs) RAMDISK="$MOCKFS" ;;
+    hfs) RAMDISK="$ROOTFS" ;;
+    *) die "RAMDISK_MODE must be auto, mockfs or hfs" ;;
+esac
+[ -s "$RAMDISK" ] || die "selected ramdisk missing; run 'make rootfs' first"
 
 rm -rf "$ESP_DIR"
 mkdir -p "$ESP_DIR/EFI/BOOT"
@@ -28,13 +34,8 @@ cp "$LOADER" "$ESP_DIR/EFI/BOOT/BOOTX64.EFI"
 cp "$KERNEL" "$ESP_DIR/EFI/BOOT/kernel"
 # mockfs bring-up: boot the root device as a single Mach-O executable.
 # The full HFS+ root image remains at build/rootfs.img for the HFS+ path.
-if [ -f "$MOCKFS" ]; then
-    cp "$MOCKFS" "$ESP_DIR/ramdisk.img"
-    echo "ramdisk.img payload: mockfs executable (cheater-init)"
-else
-    cp "$ROOTFS" "$ESP_DIR/ramdisk.img"
-    echo "ramdisk.img payload: HFS+ root image"
-fi
+cp "$RAMDISK" "$ESP_DIR/ramdisk.img"
+echo "ramdisk.img payload: $(basename "$RAMDISK")"
 
 # boot-args.txt is read by xnu-loader from \EFI\BOOT\boot-args.txt.
 # Keep it separate from the kernel so boot options can be changed without

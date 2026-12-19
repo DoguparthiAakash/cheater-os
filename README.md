@@ -34,10 +34,27 @@ only after a command has actually been run. See `docs/PROGRESS.md`,
 | Userspace / PID 1 / shell | Built as static Mach-O; shell smoke-tested on the host |
 | UEFI bootloader | **Built** — `build/bootloader/BOOTX64.EFI` (PE32+ EFI) |
 | EFI system image | **Built** — `build/image/esp.img` (128 MB FAT16) |
-| QEMU boot | First boot attempt running; results recorded in `docs/TEST_RESULTS.md` |
+| QEMU boot | Experimental XNU bring-up; inspect CI boot evidence |
+| Velocity GUI | Standalone native UEFI application; host renderer tested; see CI for VM results |
+| ISO / GPT IMG pipeline | GitHub Actions build and packaging; see individual run results |
 
-Nothing in this repository claims to boot or run yet unless a log in
-`docs/TEST_RESULTS.md` says so.
+Historical build results above are documented in the test records. A new CI
+run must independently compile and boot-test its own artifacts.
+
+## Download boot media
+
+[**GitHub Actions — Build boot media**](https://github.com/DoguparthiAakash/cheater-os/actions/workflows/boot-media.yml)
+
+The workflow produces downloadable ISO and GPT IMG files with SHA-256
+checksums. The standalone **Velocity preview** is an independent UEFI GUI
+with display information, keyboard navigation, pointer support where available
+and light/dark themes. The **experimental XNU media** requires a successful
+Intel macOS compilation and contains the XNU kernel, loader and mockfs init.
+It does not yet run Velocity as an XNU desktop.
+
+Read [boot and testing instructions](docs/BUILD_ARTIFACTS.md) and the
+[Velocity preview documentation](docs/VELOCITY_PREVIEW.md). Use a VM first.
+Check the per-run build and QEMU evidence before testing on physical hardware.
 
 ## Why XNU 8020?
 

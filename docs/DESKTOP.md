@@ -5,9 +5,12 @@ compositor and shell, not a macOS theme and not a web application.
 
 ## Current state
 
-The branding, wallpaper and design direction exist. No Velocity binary is
-built or running yet. This document defines the target so the graphics and
-userspace work has a concrete destination.
+The native UEFI Velocity preview now has an independently tested portable
+renderer and GOP adapter. It provides four interactive pages, a graphite/copper
+visual identity, theme switching and keyboard navigation. See
+[VELOCITY_PREVIEW.md](VELOCITY_PREVIEW.md) for controls and validation scope.
+The XNU userspace compositor is still a future milestone; the layout below is
+a target, not a claim of implemented window management.
 
 ## Layout
 

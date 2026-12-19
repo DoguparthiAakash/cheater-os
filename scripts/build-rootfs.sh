@@ -55,14 +55,22 @@ echo "Root filesystem staged at $STAGE"
 echo "Files:"
 find "$STAGE" -type f -o -type l | sed "s|$STAGE|  |"
 
+# mockfs bring-up ramdisk: the root device is itself a Mach-O executable,
+# exposed as /sbin/launchd by XNU's built-in mockfs.  Keep the full HFS+
+# image above for the future HFS+ root path.
+MOCKFS_IMG="$ROOT/build/mockfs.img"
+install -m 0644 "$BIN/cheater-init" "$MOCKFS_IMG"
+echo "mockfs payload: $MOCKFS_IMG (cheater-init as /sbin/launchd)"
+file "$MOCKFS_IMG"
+
 if [ "${SKIP_IMAGE:-0}" = "1" ]; then
     echo "SKIP_IMAGE=1: not creating $IMG"
     exit 0
 fi
 
 if ! command -v hdiutil >/dev/null 2>&1; then
-    echo "warning: hdiutil not available; rootfs directory is ready but no image was built" >&2
-    exit 0
+    echo "error: hdiutil not available; use SKIP_IMAGE=1 for mockfs-only staging" >&2
+    exit 1
 fi
 
 echo "Creating HFS+ image (${SIZE})"
@@ -73,11 +81,3 @@ mv "$IMG.dmg" "$IMG"
 
 echo "Root image: $IMG"
 ls -lh "$IMG"
-
-# mockfs bring-up ramdisk: the root device is itself a Mach-O executable,
-# exposed as /sbin/launchd by XNU's built-in mockfs.  Keep the full HFS+
-# image above for the future HFS+ root path.
-MOCKFS_IMG="$ROOT/build/mockfs.img"
-install -m 0644 "$BIN/cheater-init" "$MOCKFS_IMG"
-echo "mockfs payload: $MOCKFS_IMG (cheater-init as /sbin/launchd)"
-file "$MOCKFS_IMG"

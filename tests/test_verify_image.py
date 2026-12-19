@@ -15,11 +15,12 @@ spec.loader.exec_module(module)
 
 
 def efi(*, machine=0x8664, subsystem=10):
-    data = bytearray(256)
+    data = bytearray(512)
     data[:2] = b'MZ'
     struct.pack_into('<I', data, 0x3C, 0x80)
     data[0x80:0x84] = b'PE\0\0'
     struct.pack_into('<H', data, 0x84, machine)
+    struct.pack_into('<H', data, 0x94, 0xF0)
     struct.pack_into('<H', data, 0x98, 0x20B)
     struct.pack_into('<H', data, 0x98 + 68, subsystem)
     return bytes(data)
@@ -55,6 +56,10 @@ class ImageVerifierTests(unittest.TestCase):
         (self.stage / 'EFI/BOOT/BOOTX64.EFI').write_bytes(efi(subsystem=3))
         with self.assertRaises(module.ValidationError):
             module.inspect(self.stage)
+
+    def test_reject_truncated_efi(self):
+        with self.assertRaises(module.ValidationError):
+            module.validate_efi(efi()[:160])
 
     def test_reject_wrong_kernel(self):
         (self.stage / 'EFI/BOOT/kernel').write_bytes(b'ELF' + bytes(64))
