@@ -99,7 +99,12 @@ def main():
                                         im.save(output/filename)
                                         return
                             time.sleep(1)
-                        raise RuntimeError('Velocity expected screen did not appear')
+                        if screenshot.exists():
+                            with Image.open(screenshot) as im:
+                                im.save(output/(stem+'-last.png'))
+                        if log.exists():
+                            print(log.read_bytes().decode(errors='replace')[-8000:])
+                        raise RuntimeError('Velocity expected screen did not appear; inspect last screenshot and serial log')
                     wait_for_theme(False, stem+'-dark.png')
                     qmp.command('human-monitor-command', {'command-line': 'sendkey t'})
                     wait_for_theme(True, stem+'-light.png')

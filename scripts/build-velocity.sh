@@ -18,7 +18,9 @@ gcc "${CFLAGS[@]}" "${INCLUDES[@]}" -c "$ROOT/desktop/velocity/uefi.c" -o "$OUT/
 ld -nostdlib -znocombreloc -T "$SRC/gnuefi/elf_x86_64_efi.lds" -shared -Bsymbolic \
     "$OBJ/gnuefi/crt0-efi-x86_64.o" "$OUT/uefi.o" "$OUT/velocity.o" \
     -L"$OBJ/lib" -L"$OBJ/gnuefi" -lefi -lgnuefi -o "$OUT/velocity.so"
-# Keep the GNU-EFI self-relocation tables and generated font data.
-objcopy -j .text -j .data -j .dynamic -j .dynsym -j .dynstr -j .rela -j .reloc -j .rodata -j .hash -j .gnu.hash \
-    --target=efi-app-x86_64 "$OUT/velocity.so" "$OUT/esp/EFI/BOOT/BOOTX64.EFI"
+# Use the pinned GNU-EFI Make.rules section list. ELF hash tables live at
+# RVA zero and must not become PE sections overlapping the image headers.
+objcopy -j .text -j .sdata -j .data -j .dynamic -j .rodata -j .rel \
+    -j .rela -j '.rel.*' -j '.rela.*' -j '.rel*' -j '.rela*' -j .areloc -j .reloc \
+    -O efi-app-x86_64 "$OUT/velocity.so" "$OUT/esp/EFI/BOOT/BOOTX64.EFI"
 file "$OUT/esp/EFI/BOOT/BOOTX64.EFI"
