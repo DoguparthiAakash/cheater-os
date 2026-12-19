@@ -23,7 +23,7 @@ XNU_MAKE_ENV = \
 	PYTHON=$(PYTHON)
 
 .PHONY: all doctor fetch toolchain configure kernel bootloader userspace \
-        rootfs drivers graphics desktop image run debug test clean distclean help
+        rootfs drivers graphics desktop image verify-image test-static run debug test clean distclean help
 
 all: doctor fetch toolchain configure kernel
 
@@ -38,6 +38,8 @@ help:
 	@echo "  userspace   build cheater-init, csh-cheater and utilities"
 	@echo "  rootfs      stage the root filesystem and build its image"
 	@echo "  image       assemble an EFI system image for QEMU"
+	@echo "  verify-image validate staged EFI boot assets (read-only)"
+	@echo "  test-static run portable Python tests and shell syntax checks"
 	@echo "  run         boot the QEMU/OVMF image (needs QEMU)"
 	@echo "  debug       boot QEMU with a GDB stub"
 	@echo "  test        run host-side tests"
@@ -104,6 +106,13 @@ desktop:
 
 image: rootfs bootloader
 	@bash scripts/build-image.sh
+
+verify-image:
+	@$(PYTHON) scripts/verify-image.py
+
+test-static:
+	@$(PYTHON) -m unittest discover -s tests -p 'test_*.py' -v
+	@find scripts -type f -name '*.sh' -print0 | xargs -0 -r -n1 bash -n
 
 run: image
 	@bash scripts/run-qemu.sh run
