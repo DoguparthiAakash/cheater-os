@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert Cheater OS PNG artwork into CRI images for the Velocity desktop.
+"""Convert Cheater OS and PureDarwin artwork into CRI images for Velocity.
 
 CRI ("Cheater Raw Image") is a tiny uncompressed format the freestanding
 cgfx renderer reads directly from the read-only root filesystem:
@@ -8,10 +8,22 @@ cgfx renderer reads directly from the read-only root filesystem:
     0x04  u32  width
     0x08  u32  height
     0x0c  u32  reserved
-    0x10  u32  pixels[width * height]  0xAARRGGBB, row-major
+    0x10  u32  pixels[width * height]  0xAARRGGBB, row-major, straight alpha
 
-The PNG decoding is pure Python (zlib); sips is only used for high-quality
-cropping/resampling of the source artwork on the macOS build host.
+Two kinds of artwork are produced:
+
+  * The Cheater leaping-cheater mark (assets/branding) is cropped and
+    resampled with sips and stored as a white alpha mask so Velocity can tint
+    it orange or white.
+  * The PureDarwin desktop icons (assets/puredarwin/icons, from PureDarwin's
+    Trenta icon set, CC BY-SA 4.0) are SVG files.  Velocity has no SVG
+    decoder, so they are rasterised on the macOS build host through AppKit
+    by build/tools/svg2png (scripts/svg2png.m), the RGBA PNG is decoded in
+    pure Python and packed as a CRI image.
+
+The desktop wallpapers are not assets: they are procedural ports of
+PureDarwin's DesktopPictures gradients (assets/puredarwin/gradients.js and
+render.py) painted at runtime by desktop/velocity/render.c.
 """
 from __future__ import annotations
 
@@ -25,10 +37,31 @@ import tempfile
 import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WALLPAPER_SRC = "assets/wallpapers/velocity-dark.png"
 LOGO_SRC = "assets/branding/leaping-cheater-jaguar.png"
 LOGO_WIDTHS = (420, 220, 86)
-WALLPAPER_W, WALLPAPER_H = 1280, 800
+ICON_SRC_DIR = "assets/puredarwin/icons"
+ICON_MAX = 64
+
+# (CRI basename, source SVG in assets/puredarwin/icons, square pixel size)
+# Sizes follow the slots in the PureDarwin-derived interface:
+#   48  Dock tiles           16  Menu bar and sidebar glyphs
+#   64  Desktop and Files icons         30  Settings tile glyphs
+ICONS = (
+    ("icon-files-48", "dock-files.svg", 48),
+    ("icon-terminal-48", "dock-terminal.svg", 48),
+    ("icon-settings-48", "dock-settings.svg", 48),
+    ("icon-terminal-64", "dock-terminal.svg", 64),
+    ("icon-menu-search-16", "menu-search.svg", 16),
+    ("icon-menu-volume-16", "menu-volume.svg", 16),
+    ("icon-menu-wifi-16", "menu-wifi.svg", 16),
+    ("icon-folder-16", "finder-folder.svg", 16),
+    ("icon-volume-16", "finder-volume.svg", 16),
+    ("icon-folder-64", "finder-folder.svg", 64),
+    ("icon-volume-64", "finder-volume.svg", 64),
+    ("icon-pref-display-30", "pref-display.svg", 30),
+    ("icon-pref-locale-30", "pref-locale.svg", 30),
+    ("icon-pref-software-30", "pref-software.svg", 30),
+)
 
 
 def decode_png(path: str):
@@ -148,27 +181,6 @@ def write_cri(path: str, w: int, h: int, argb: list[int]) -> None:
         f.write(struct.pack(f"<{w * h}I", *argb))
 
 
-def make_wallpaper(src: str, tmp: str, out: str) -> None:
-    src_png = os.path.join(tmp, "wallpaper_src.png")
-    resize_png = os.path.join(tmp, "wallpaper_resized.png")
-    crop_png = os.path.join(tmp, "wallpaper_crop.png")
-    shutil.copyfile(src, src_png)
-    sw, sh, _ = decode_png(src_png)
-    new_w = round(sw * WALLPAPER_H / sh)
-    run_sips(["-z", str(WALLPAPER_H), str(new_w), src_png, "--out", resize_png])
-    run_sips(["-c", str(WALLPAPER_H), str(WALLPAPER_W), resize_png, "--out", crop_png])
-    w, h, rgba = decode_png(crop_png)
-    if (w, h) != (WALLPAPER_W, WALLPAPER_H):
-        raise RuntimeError(f"wallpaper ended up {w}x{h}, expected {WALLPAPER_W}x{WALLPAPER_H}")
-    n = w * h
-    argb = [0] * n
-    for i in range(n):
-        j = i * 4
-        argb[i] = 0xFF000000 | (rgba[j] << 16) | (rgba[j + 1] << 8) | rgba[j + 2]
-    write_cri(out, w, h, argb)
-    print(f"  wallpaper.cri  {w}x{h}  {n * 4 + 16} bytes  (from {os.path.basename(src)})")
-
-
 def crop_logo(src: str, tmp: str) -> tuple[str, int, int]:
     """Resize the logo to 900px wide, crop the black margins and keep RGB."""
     small = os.path.join(tmp, "logo_small.png")
@@ -230,7 +242,57 @@ def make_logo(target_w: int, crop_path: str, cw: int, ch: int, tmp: str, out: st
             a = 0
         argb[i] = (a << 24) | 0x00FFFFFF
     write_cri(out, w, h, argb)
-    print(f"  {os.path.basename(out):<15} {w}x{h}  {n * 4 + 16} bytes")
+    print(f"  {os.path.basename(out):<28} {w}x{h}  {n * 4 + 16} bytes")
+
+
+def ensure_svg2png(root: str) -> str:
+    """Build scripts/svg2png.m into build/tools/svg2png if it is missing/stale."""
+    src = os.path.join(root, "scripts", "svg2png.m")
+    out_dir = os.path.join(root, "build", "tools")
+    tool = os.path.join(out_dir, "svg2png")
+    if not os.path.isfile(src):
+        raise RuntimeError(f"missing {src}")
+    if os.path.isfile(tool) and os.path.getmtime(tool) >= os.path.getmtime(src):
+        return tool
+    os.makedirs(out_dir, exist_ok=True)
+    cc = shutil.which("clang") or shutil.which("xcrun")
+    if cc is None:
+        raise RuntimeError("clang is required to build build/tools/svg2png (AppKit SVG rasteriser)")
+    cmd = [cc]
+    if os.path.basename(cc) == "xcrun":
+        cmd += ["-find", "clang"]
+    cc = subprocess.check_output(cmd, text=True).strip()
+    subprocess.run([cc, "-O2", "-fobjc-arc", "-framework", "AppKit",
+                    "-o", tool, src], check=True)
+    return tool
+
+
+def make_icon(tool: str, svg_path: str, size: int, tmp: str, out: str) -> None:
+    png = os.path.join(tmp, os.path.basename(out) + ".png")
+    subprocess.run([tool, svg_path, png, str(size)], check=True,
+                   stdout=subprocess.DEVNULL)
+    w, h, rgba = decode_png(png)
+    if (w, h) != (size, size):
+        raise RuntimeError(f"{svg_path}: rasterised to {w}x{h}, expected {size}x{size}")
+    n = w * h
+    argb = [0] * n
+    covered = 0
+    alpha_sum = 0
+    for i in range(n):
+        j = i * 4
+        a = rgba[j + 3]
+        if a == 0:
+            continue
+        covered += 1
+        alpha_sum += a
+        argb[i] = (a << 24) | (rgba[j] << 16) | (rgba[j + 1] << 8) | rgba[j + 2]
+    # Dark symbolic icons rasterised at 16px are antialiased and may have no
+    # fully opaque pixel, so check coverage/alpha mass instead of a == 255.
+    if covered < max(4, n // 40) or alpha_sum < n * 16:
+        raise RuntimeError(f"{svg_path}: rasterised icon is empty (alpha mass {alpha_sum})")
+    write_cri(out, w, h, argb)
+    print(f"  {os.path.basename(out):<28} {w}x{h}  {n * 4 + 16} bytes  "
+          f"(from {os.path.basename(svg_path)}, {covered} px)")
 
 
 def main() -> int:
@@ -243,18 +305,38 @@ def main() -> int:
     src_root = args.src_root or args.root
     out_dir = args.out
     os.makedirs(out_dir, exist_ok=True)
-    print("Generating Velocity assets (CRI1)")
+    print("Generating Velocity assets (CRI1, PureDarwin icons)")
     with tempfile.TemporaryDirectory(prefix="cheater-assets-") as tmp:
-        wallpaper = os.path.join(src_root, WALLPAPER_SRC)
         logo = os.path.join(src_root, LOGO_SRC)
-        if not os.path.isfile(wallpaper) or not os.path.isfile(logo):
+        if not os.path.isfile(logo):
             print("error: source artwork missing under assets/", file=sys.stderr)
             return 1
-        make_wallpaper(wallpaper, tmp, os.path.join(out_dir, "wallpaper.cri"))
         crop_path, cw, ch = crop_logo(logo, tmp)
         for tw in LOGO_WIDTHS:
             name = "logo.cri" if tw == LOGO_WIDTHS[0] else f"logo-{tw}.cri"
             make_logo(tw, crop_path, cw, ch, tmp, os.path.join(out_dir, name))
+
+        icon_dir = os.path.join(src_root, ICON_SRC_DIR)
+        missing = [svg for _, svg, _ in ICONS
+                   if not os.path.isfile(os.path.join(icon_dir, svg))]
+        if missing:
+            print("error: missing PureDarwin SVG sources: " + ", ".join(missing),
+                  file=sys.stderr)
+            return 1
+        try:
+            tool = ensure_svg2png(args.root)
+        except Exception as exc:  # noqa: BLE001 - report the toolchain gap clearly
+            print(f"error: cannot build svg2png: {exc}", file=sys.stderr)
+            return 1
+        for name, svg, size in ICONS:
+            if size > ICON_MAX:
+                raise RuntimeError(f"{name}: size {size} > ICON_MAX")
+            make_icon(tool, os.path.join(icon_dir, svg), size, tmp,
+                      os.path.join(out_dir, name + ".cri"))
+    # Remove the retired wallpaper CRI so stale assets cannot be staged.
+    stale = os.path.join(out_dir, "wallpaper.cri")
+    if os.path.exists(stale):
+        os.unlink(stale)
     return 0
 
 

@@ -7,7 +7,10 @@ OUT="$ROOT/build/preview"
 CC="${CC:-$(xcrun -find clang)}"
 mkdir -p "$OUT"
 
-if [ ! -f "$ROOT/build/assets/wallpaper.cri" ]; then
+if [ ! -f "$ROOT/build/assets/logo.cri" ] ||
+   [ ! -f "$ROOT/build/assets/icon-files-48.cri" ] ||
+   [ ! -f "$ROOT/build/assets/icon-menu-search-16.cri" ] ||
+   [ ! -f "$ROOT/build/assets/icon-pref-software-30.cri" ]; then
     python3 "$ROOT/scripts/mkassets.py" --root "$ROOT" --out "$ROOT/build/assets" >/dev/null
 fi
 
@@ -33,7 +36,9 @@ CFLAGS=(-O2 -Wall -Wextra -Wno-unused-parameter
 
 "$CC" "${CFLAGS[@]}" "${SRCS[@]}" -o "$OUT/velocity-preview"
 
-for sc in start terminal files settings about welcome start_dock; do
+for sc in start terminal files settings settings_appearance \
+          settings_wallpaper about welcome start_dock \
+          wallpaper_lagoon wallpaper_dusk wallpaper_graphite; do
     ( cd "$ROOT" && "$OUT/velocity-preview" "$sc" "$OUT/$sc.ppm" >/dev/null )
     sips -s format png "$OUT/$sc.ppm" --out "$OUT/$sc.png" >/dev/null 2>&1
     echo "  $OUT/$sc.png"

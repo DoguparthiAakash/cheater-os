@@ -356,3 +356,123 @@ about 30 s under TCG; logs go to `build/logs/qemu-iso-serial.log`,
 `build/logs/iso-smoke.log` and `build/logs/iso-smoke-desktop.png`. A host with
 VirtualBox still needs to run the documented EFI VM setup and record the
 result; VirtualBox's GOP framebuffer mode is likewise unmeasured.
+
+## D-024 — Adapt PureDarwin's desktop interface inside one static Velocity process
+
+**Decision:** Replace Velocity's original dark top-bar/dock layout with an
+adaptation of PureDarwin's desktop interface: translucent 26 px menu bar with
+brand logo and app titles on the left and clock/status glyphs on the right,
+right-aligned desktop icon grid, floating translucent dock with magnify/lift
+hover and tooltips, 34 px unified title bars with radius-6 traffic lights,
+Welcome and About cards, a Finder-style Files window, and a Settings window
+with wallpaper banner, pane tiles, switches and a wallpaper picker. The
+reference is PureDarwin's `src/Userspace/` tree pinned at commit
+`58a6c90981a9ace630ec60970a965a95d08080dc` (vendored sources and notices under
+`assets/puredarwin/`).
+
+This is a reimplementation, not a port of executable PureDarwin code:
+PureDarwin's apps depend on AppKit, CoreFoundation, CoreGraphics, QuartzCore,
+WindowServer, Wayland/Mesa and a dynamic libSystem, none of which exist in
+this generation of Cheater OS. Velocity remains one static Mach-O process
+with its in-process apps and cgfx software renderer.
+
+**Why:** PureDarwin's desktop is the closest open-source reference for the
+Darwin desktop idiom, and its layout/geometry constants and colour semantics
+are explicit. Reusing the design and constants gives a coherent, familiar
+interface without pretending to run frameworks Cheater cannot host.
+
+**Consequence:** The interface follows the PureDarwin layout with documented
+Cheater substitutions: orange (`#F26B1D` / `#FF8A3D`) replaces PureDarwin
+blue as the accent; the Cheater leaping mark replaces PureDarwin's
+Hexley-derived `beak` everywhere (the beak is never used); text uses the
+bundled 8x16 bitmap font (scale 1, and scale 2 for titles) with double-strike
+bold instead of AppKit system fonts; menu-bar titles, status icons and the
+Settings search box are visual only. PureDarwin's desktop files are
+`MPL-2.0 OR BSD-2-Clause`; the original C code in `desktop/velocity/` was
+written for this adaptation and remains Apache-2.0. See D-025 to D-027.
+
+## D-025 — Procedural wallpapers instead of a 4 MB `wallpaper.cri`
+
+**Decision:** Port PureDarwin's `Dock/DesktopPictures/gradients.js` layers
+(Sunset, Lagoon, Dusk, Graphite) into `render.c` as a procedural generator
+and remove `wallpaper.cri` from the staged assets. `velocity_state` owns a
+cached 1280x800 `wallpaper_buf`; `vel_render` regenerates it only when the
+selected preset or framebuffer size changes, otherwise copies the cached rows
+to the screen. Four 160x96 thumbnails are generated lazily for the Settings
+swatch cards, and the Settings banner cover-samples the cached full picture.
+`scripts/mkassets.py` deletes a stale `wallpaper.cri`, `scripts/build-rootfs.sh`
+no longer stages it, and `scripts/test.sh` fails if present.
+
+**Why:** PureDarwin's `render.py` requires numpy/PIL and produces 2560x1600
+PNGs; porting the CSS gradient math to C keeps the desktop self-contained and
+avoids an uncompressed 4 MB asset in the CheaterFS archive. The EFI-only
+El Torito catalog also uses a 16-bit sector count (D-022), so the embedded
+ESP image must stay at or below 32 MB; removing `wallpaper.cri` keeps the
+28 MB ESP image comfortable with room for seven more icons (assets now total
+about 0.33 MB, 17 files).
+
+**Consequence:** Wallpapers are computed on first use per preset/resolution
+change; `make test` now checks 3 logos + 14 icons and no `wallpaper.cri`, and
+verifies the four presets render as distinct host previews. The preview and
+GUI smoke tests sample fixed colours (Sunset corner `(300,700)` =
+`(240,181,131)`, Lagoon orange ring at `(548,275)`).
+
+## D-026 — Rasterise vendored PureDarwin SVG icons on the build host
+
+**Decision:** Vendor the PureDarwin desktop icon SVGs used by Velocity under
+`assets/puredarwin/icons/` with `ICON-CREDITS`, `TRENTA-LICENSE` and the
+PureDarwin licence/notice. At build time `scripts/mkassets.py` compiles
+`scripts/svg2png.m` into `build/tools/svg2png` (clang + AppKit
+`NSImage`/`NSBitmapImageRep`), rasterises each SVG at the pixel size of its
+Velocity slot (48 dock, 64 desktop/Files, 30 Settings tiles, 16 menu/sidebar),
+decodes the RGBA PNG in pure Python and packs it as a CRI1 image. The 14
+generated icon CRIs are:
+
+`icon-files-48`, `icon-terminal-48`, `icon-settings-48`, `icon-terminal-64`,
+`icon-folder-64`, `icon-volume-64`, `icon-menu-search-16`,
+`icon-menu-volume-16`, `icon-menu-wifi-16`, `icon-folder-16`,
+`icon-volume-16`, `icon-pref-display-30`, `icon-pref-locale-30`,
+`icon-pref-software-30`.
+
+**Why:** cgfx has no SVG decoder and the target OS has no vector font or
+image library. Rasterising at build time keeps the runtime asset loader
+simple (raw CRI1 pixels) while preserving the original active icon set.
+PureDarwin's icons originate from Trenta Icons by Kevin Doyle and are
+CC BY-SA 4.0; the rasterised CRIs are derivative works and must retain that
+attribution and share-alike licence.
+
+**Consequence:** Generating desktop assets now requires macOS with Command
+Line Tools (clang/AppKit) and `sips`; building the kernel/rootfs on another
+host requires those assets to be generated first or supplied. `make test`
+checks the 17-asset set, integer dimensions, populated logo alpha and
+non-empty alpha coverage for every icon (16 px icons may have no fully opaque
+pixel). `THIRD_PARTY_NOTICES` and `assets/puredarwin/` carry the PureDarwin
+and Trenta notices.
+
+## D-027 — PureDarwin geometry revisions, window placement and target substitutions
+
+**Decision:** Adopt concrete layout values in `velocity.h`/`window.c`:
+`VEL_TITLEBAR_H 34`, radius-10 windows, radius-6 traffic lights at local
+`(22/46/70, 17)` with full-titlebar hit zones `rx 10..34/34..58/58..82`;
+Welcome `(44, 88, 520, 400)`; Terminal `(580, 348, 672, 372)`; Files
+`(260, 78, 760, 600)`; Settings `(260, 88, 760, 580)`; About
+`(360, 168, 560, 420)`; maximize `(8, 30, 1264, 695)`. Desktop icons use a
+right-aligned column-major 100x104 grid (`x=1170` for the first column at
+1280x800, stacked at `y=30/134/238`). Terminal is placed below the icon column
+so startup icons remain visible; session files remain in `desktop/velocity/`.
+
+**Why:** After rendering host previews of the first draft layout, Terminal at
+the old position covered the right-hand desktop icons; moving it below the
+icon column (672 px wide gives 80 columns) keeps both visible at 1280x800.
+The other bounds follow PureDarwin's centred-window and floating-dock
+metrics and match the geometry helpers used by both renderer and hit tests.
+
+**Consequence:** The GUI smoke test, host preview checks, `docs/DESKTOP.md` and
+`docs/TEST_RESULTS.md` use these exact coordinates. `main.c` must paint and
+present the first full frame *before* printing
+`velocityd: Velocity desktop ready (...)`, so a smoke test that waits for the
+marker always captures a painted desktop. Files is capped at
+`cols * rows = 20` items at the default size and truncates labels with `..`;
+Settings has three panes (Home/Appearance/Desktop & Wallpaper), a visual-only
+search box and per-boot state. These limits are recorded in
+`docs/KNOWN_ISSUES.md`.

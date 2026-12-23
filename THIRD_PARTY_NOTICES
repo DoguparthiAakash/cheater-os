@@ -16,6 +16,8 @@ content is included.
 | IOACPIFamily | PureDarwin/IOACPIFamily | see upstream | `upstream/IOACPIFamily` |
 | Inter | rsms/inter | OFL-1.1 | `assets/fonts/Inter.ttf` |
 | JetBrains Mono | JetBrains/JetBrainsMono | OFL-1.1 | `assets/fonts/JetBrainsMono.ttf` |
+| PureDarwin desktop reference | PureDarwin/PureDarwin commit `58a6c90981a9ace630ec60970a965a95d08080dc` (`src/Userspace/`) | MPL-2.0 OR BSD-2-Clause (per-file notices) | interface adaptation in `desktop/velocity/`; reference files in `assets/puredarwin/` |
+| Trenta Icons (via PureDarwin) | Kevin Doyle (@KevDoy) for Trenta.io, `trenta-io/trenta-icons` commit `8100090c2228633de8d8bc37a11c3afcb6cbbcbe` | CC BY-SA 4.0 | SVG sources in `assets/puredarwin/icons/`; rasterised `icon-*.cri` |
 
 ## License texts
 
@@ -23,6 +25,12 @@ content is included.
 - APSL-2.0: `upstream/xnu-8020/LICENSE`.
 - BSD-3-Clause: each upstream tree's `LICENSE`.
 - OFL-1.1: `assets/fonts/OFL-Inter.txt`, `assets/fonts/OFL-JetBrainsMono.txt`.
+- PureDarwin: `assets/puredarwin/PUREDARWIN_LICENSE.txt` and
+  `assets/puredarwin/PUREDARWIN-NOTICE` (MPL-2.0 OR BSD-2-Clause for
+  PureDarwin's own work; `gradients.js` is PureDarwin Dock code under the Dock
+  licence).
+- Trenta Icons: `assets/puredarwin/TRENTA-LICENSE` (CC BY-SA 4.0), with
+  per-file attribution in `assets/puredarwin/ICON-CREDITS`.
 
 ## Notes
 
@@ -34,3 +42,16 @@ content is included.
   of the Jaguar or any other Apple trademark.
 - QEMU, OVMF/EDK2, CMake, LLVM and binutils are build/runtime dependencies of
   the test environment and are not redistributed in this repository.
+- **PureDarwin adaptation.** Velocity's PureDarwin-derived interface is an
+  original C reimplementation for Cheater OS's static single-process cgfx
+  compositor (`desktop/velocity/`); PureDarwin's AppKit/Wayland applications
+  are not built or run. PureDarwin's desktop layout, metrics and visual
+  semantics were used as the reference, and `assets/puredarwin/` retains the
+  relevant PureDarwin notice, licence, `gradients.js` and SVG icon sources
+  from the pinned commit. PureDarwin's Hexley-derived `beak` artwork is not
+  used; the Cheater mark is original branding.
+- **Trenta icons.** The SVG icons under `assets/puredarwin/icons/` and the
+  `icon-*.cri` images rasterised from them are from Trenta Icons by Kevin
+  Doyle for Trenta.io via PureDarwin, under CC BY-SA 4.0. They are attributed
+  in `assets/puredarwin/ICON-CREDITS` and shared under the same licence; the
+  full licence text is in `assets/puredarwin/TRENTA-LICENSE`.

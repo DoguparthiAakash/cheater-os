@@ -18,12 +18,17 @@ Build-host tools:
 
 ## Build-host tools
 
-No additional dependencies were introduced for the CheaterFS root or the
+No additional package dependencies were introduced for the CheaterFS root,
 desktop or ISO: the archive packer (`scripts/mkcheaterfs.py`), the CRI asset
 generator (`scripts/mkassets.py`) and the ISO writer (`scripts/mkiso.py`) use
 only the Python 3 standard library; `hdiutil` (built into macOS) creates the
 FAT16 ESP images. No `xorriso`, `mkisofs`, `genisoimage` or `mtools` package
-is needed. The kernel parser (patch 0018) and framebuffer/input driver (patch
+is needed. The desktop asset step compiles `scripts/svg2png.m` (bundled with
+the repo) into `build/tools/svg2png` using the host Command Line Tools clang
+and the macOS **AppKit** framework to rasterise the fourteen vendored
+PureDarwin/Trenta SVG icons; `sips` (macOS) crops and resizes the Cheater logo
+mask. `scripts/test.sh` runs the host preview with the bundled 8x16 bitmap
+font and does not need numpy/PIL. The kernel parser (patch 0018) and framebuffer/input driver (patch
 0019) are built into XNU; cgfx and Velocity build with the existing Command
 Line Tools `clang`/`ld` and no external libraries. `scripts/gui-smoke.py` and
 `scripts/iso-smoke.py` use Python 3 stdlib sockets/subprocess and the installed
@@ -38,6 +43,7 @@ by default (see `docs/DECISIONS.md` D-014).
 | QEMU | Homebrew, 11.1.4 | Emulator |
 | OVMF/EDK2 | QEMU installation | `edk2-x86_64-code.fd` / `edk2-i386-vars.fd` (fresh copy for ISO tests) |
 | hdiutil | macOS | FAT16 ESP image creation (`make image`, `make iso`) |
+| AppKit + sips | macOS Command Line Tools | Build-time SVG-to-PNG rasterisation (`scripts/svg2png.m` via `scripts/mkassets.py`) and logo cropping; not shipped in the OS |
 | CMake | Homebrew | Loader build |
 | LLVM (`ld.lld`, `objcopy`) | Homebrew | ELF link and PE conversion |
 
@@ -65,6 +71,12 @@ and a later phase can enable them without guessing revisions.
 - **BSD-3-Clause**: iig-tools, xnu-loader, GNU-EFI.
 - **OFL-1.1**: Inter and JetBrains Mono fonts (bundled assets; not yet used by
   cgfx, which currently uses the project's 8x16 bitmap font).
+- **MPL-2.0 OR BSD-2-Clause**: PureDarwin desktop reference
+  (`assets/puredarwin/PUREDARWIN_LICENSE.txt`, `PUREDARWIN-NOTICE`,
+  `gradients.js`); Cheater's C adaptation is in `desktop/velocity/`.
+- **CC BY-SA 4.0**: Trenta Icons via PureDarwin
+  (`assets/puredarwin/icons/*.svg`, `ICON-CREDITS`, `TRENTA-LICENSE`) and the
+  rasterised derivative `build/assets/icon-*.cri` staged into the root image.
 
 No proprietary Apple binaries, artwork or SDK content is downloaded. The XNU
 source is the public `apple-oss-distributions/xnu` release. The KDK is not

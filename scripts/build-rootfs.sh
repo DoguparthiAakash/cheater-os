@@ -18,7 +18,15 @@ if [ ! -x "$BIN/velocityd" ]; then
     echo "error: Velocity desktop not built (run: make desktop)" >&2
     exit 1
 fi
-for asset in wallpaper.cri logo.cri logo-220.cri logo-86.cri; do
+ASSET_LIST=(
+    logo.cri logo-220.cri logo-86.cri
+    icon-files-48.cri icon-terminal-48.cri icon-settings-48.cri
+    icon-terminal-64.cri icon-folder-64.cri icon-volume-64.cri
+    icon-menu-search-16.cri icon-menu-volume-16.cri icon-menu-wifi-16.cri
+    icon-folder-16.cri icon-volume-16.cri
+    icon-pref-display-30.cri icon-pref-locale-30.cri icon-pref-software-30.cri
+)
+for asset in "${ASSET_LIST[@]}"; do
     if [ ! -f "$ASSETS/$asset" ]; then
         echo "error: desktop asset $ASSETS/$asset missing (run: make desktop)" >&2
         exit 1
@@ -33,7 +41,7 @@ install -m 0755 "$BIN/cheater-init"  "$STAGE/sbin/cheater-init"
 install -m 0755 "$BIN/csh-cheater"   "$STAGE/bin/csh-cheater"
 install -m 0755 "$BIN/cheaterfetch"  "$STAGE/usr/bin/cheaterfetch"
 install -m 0755 "$BIN/velocityd"     "$STAGE/usr/bin/velocityd"
-for asset in wallpaper.cri logo.cri logo-220.cri logo-86.cri; do
+for asset in "${ASSET_LIST[@]}"; do
     install -m 0644 "$ASSETS/$asset"  "$STAGE/usr/share/velocity/$asset"
 done
 

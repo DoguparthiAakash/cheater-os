@@ -5,42 +5,60 @@ static void
 default_bounds(velocity_state *s, vel_win_kind kind, int *x, int *y,
                int *w, int *h)
 {
+    int top = VEL_MENUBAR_H + 6;
+    int dock_top = s->sh - VEL_DOCK_SCREEN_GAP - VEL_DOCK_BAR_H;
+    int bottom = dock_top - 6;
+    int avail_h = bottom - top;
     int ox = 0, oy = 0, ow = 0, oh = 0;
 
+    if (avail_h < 160) {
+        avail_h = 160;
+    }
     switch (kind) {
     case VEL_WIN_WELCOME:
-        ow = 560; oh = 392;
-        ox = (s->sw - 1148) / 2 + 30;
-        oy = 104;
+        ow = 520; oh = 400;
+        ox = 44;
+        oy = top + 56;
         break;
     case VEL_WIN_TERMINAL:
-        ow = 560; oh = 400;
-        ox = (s->sw - 1148) / 2 + 30 + 588;
-        oy = 96;
+        /* Sits below the right-aligned desktop icon column so the default
+         * icons stay visible, with a full 80-column, 18-row text area. */
+        ow = 672; oh = 372;
+        ox = s->sw - 28 - ow;
+        oy = VEL_MENUBAR_H + 4 + VEL_DESK_ICONS * VEL_DESK_CELL_H + 6;
+        if (bottom - oy < 160) {
+            oy = top + 40;
+        }
+        if (oy + oh > bottom) {
+            oh = bottom - oy;
+            if (oh < 160) {
+                oh = 160;
+            }
+        }
         break;
     case VEL_WIN_FILES:
-        ow = 580; oh = 400;
+        ow = 760; oh = 600;
         ox = (s->sw - ow) / 2;
-        oy = 170;
+        oy = top + (avail_h - oh) / 2;
         break;
     case VEL_WIN_SETTINGS:
-        ow = 480; oh = 360;
+        ow = 760; oh = 580;
         ox = (s->sw - ow) / 2;
-        oy = 192;
+        oy = top + (avail_h - oh) / 2;
         break;
     case VEL_WIN_ABOUT:
-        ow = 500; oh = 400;
+        ow = 560; oh = 420;
         ox = (s->sw - ow) / 2;
-        oy = 144;
+        oy = top + (avail_h - oh) / 2;
         break;
     default:
         break;
     }
-    if (s->sw < 1180 && kind == VEL_WIN_TERMINAL) {
-        ox = (s->sw - ow) / 2 + 60;
+    if (ow > s->sw - 16) {
+        ow = s->sw - 16;
     }
-    if (s->sw < 1180 && kind == VEL_WIN_WELCOME) {
-        ox = (s->sw - ow) / 2 - 40;
+    if (oh > avail_h) {
+        oh = avail_h;
     }
     if (ox < 4) {
         ox = 4;
@@ -48,13 +66,16 @@ default_bounds(velocity_state *s, vel_win_kind kind, int *x, int *y,
     if (ox + ow > s->sw - 4) {
         ox = s->sw - ow - 4;
     }
-    if (oy < 36) {
-        oy = 36;
+    if (ox < 4) {
+        ox = 4;
     }
-    if (oy + oh > s->sh - 88) {
-        oy = s->sh - 88 - oh;
-        if (oy < 36) {
-            oy = 36;
+    if (oy < VEL_MENUBAR_H + 2) {
+        oy = VEL_MENUBAR_H + 2;
+    }
+    if (oy + oh > bottom) {
+        oy = bottom - oh;
+        if (oy < VEL_MENUBAR_H + 2) {
+            oy = VEL_MENUBAR_H + 2;
         }
     }
     *x = ox;
@@ -139,6 +160,8 @@ vel_win_open(velocity_state *s, vel_win_kind kind)
         vel_term_init(s, w);
     } else if (kind == VEL_WIN_FILES) {
         vel_files_open_dir(s, w, "/");
+    } else if (kind == VEL_WIN_SETTINGS) {
+        w->settings_pane = VEL_SET_PANE_HOME;
     }
     s->dirty = 1;
 }
@@ -188,14 +211,19 @@ vel_win_toggle_maximize(velocity_state *s, int idx)
     }
     w = &s->wins[idx];
     if (!w->maximized) {
+        int top = VEL_MENUBAR_H + 4;
+        int bottom = s->sh - VEL_DOCK_SCREEN_GAP - VEL_DOCK_BAR_H - 6;
         w->restore_x = w->x;
         w->restore_y = w->y;
         w->restore_w = w->w;
         w->restore_h = w->h;
         w->x = 8;
-        w->y = 36;
+        w->y = top;
         w->w = s->sw - 16;
-        w->h = s->sh - 36 - 14 - VEL_DOCK_H - 10;
+        w->h = bottom - top;
+        if (w->h < 120) {
+            w->h = 120;
+        }
         w->maximized = 1;
     } else {
         w->x = w->restore_x;
@@ -228,17 +256,9 @@ vel_content_click(velocity_state *s, int idx, int rx, int ry)
         }
         break;
     }
-    case VEL_WIN_SETTINGS: {
-        int row = vel_settings_row_at(w, rx, ry);
-        if (row == 0) {
-            s->setting_dim = !s->setting_dim;
-        } else if (row == 1) {
-            s->setting_icons = !s->setting_icons;
-        } else if (row == 2) {
-            s->setting_clock24 = !s->setting_clock24;
-        }
+    case VEL_WIN_SETTINGS:
+        vel_settings_click(s, w, rx, ry);
         break;
-    }
     case VEL_WIN_FILES:
         vel_files_click(s, w, rx, ry);
         break;
@@ -297,8 +317,8 @@ vel_mouse_move(velocity_state *s, int dx, int dy)
             if (x > s->sw - 120) {
                 x = s->sw - 120;
             }
-            if (y < 34) {
-                y = 34;
+            if (y < VEL_MENUBAR_H + 2) {
+                y = VEL_MENUBAR_H + 2;
             }
             if (y > s->sh - 48) {
                 y = s->sh - 48;
@@ -324,12 +344,20 @@ vel_mouse_button(velocity_state *s, int left)
 
     int mx = s->mouse_x;
     int my = s->mouse_y;
+
+    /* The floating dock sits above windows, like PureDarwin's dock window. */
+    int dock = vel_dock_at(s, mx, my);
+    if (dock >= 0) {
+        vel_win_open(s, vel_dock_kind(dock));
+        return;
+    }
+
     int idx = win_top_at(s, mx, my);
     if (idx >= 0) {
         vel_window *w = &s->wins[idx];
         int rx = mx - w->x;
         int ry = my - w->y;
-        if (ry >= 8 && ry <= 34) {
+        if (ry < VEL_TITLEBAR_H) {
             if (rx >= 10 && rx < 34) {
                 vel_win_close(s, idx);
                 return;
@@ -343,8 +371,6 @@ vel_mouse_button(velocity_state *s, int left)
                 vel_win_toggle_maximize(s, idx);
                 return;
             }
-        }
-        if (ry < VEL_TITLEBAR_H) {
             vel_win_focus(s, idx);
             if (!w->maximized) {
                 s->dragging = 1;
@@ -356,27 +382,6 @@ vel_mouse_button(velocity_state *s, int left)
         }
         vel_win_focus(s, idx);
         vel_content_click(s, idx, rx, ry);
-        return;
-    }
-
-    int dock = vel_dock_at(s, mx, my);
-    if (dock >= 0) {
-        switch (dock) {
-        case 0:
-            vel_win_open(s, VEL_WIN_TERMINAL);
-            break;
-        case 1:
-            vel_win_open(s, VEL_WIN_FILES);
-            break;
-        case 2:
-            vel_win_open(s, VEL_WIN_SETTINGS);
-            break;
-        case 3:
-            vel_win_open(s, VEL_WIN_ABOUT);
-            break;
-        default:
-            break;
-        }
         return;
     }
 

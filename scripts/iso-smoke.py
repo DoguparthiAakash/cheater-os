@@ -194,13 +194,17 @@ def main() -> int:
         w, h, body = img
         if (w, h) != (1280, 800):
             raise Failure(f"ISO desktop framebuffer is {w}x{h}, expected 1280x800")
-        # Focused Terminal titlebar and a non-black wallpaper pixel, the same
-        # invariants checked by scripts/gui-smoke.py at startup.
-        if pixel(img, 800, 101) != (37, 42, 54):
-            raise Failure(f"Terminal titlebar pixel at (800,101) is "
-                          f"{pixel(img, 800, 101)}, expected (37, 42, 54)")
-        if pixel(img, 900, 690) == (0, 0, 0):
-            raise Failure("wallpaper pixel at (900,690) is black; desktop not drawn")
+        # Focused Terminal traffic light, its dark titlebar and the Sunset
+        # wallpaper corner, the same invariants checked by gui-smoke.py.
+        if pixel(img, 602, 365) != (255, 95, 87):
+            raise Failure(f"Terminal close light at (602,365) is "
+                          f"{pixel(img, 602, 365)}, expected red (255, 95, 87)")
+        if pixel(img, 900, 365) != (47, 49, 52):
+            raise Failure(f"Terminal titlebar pixel at (900,365) is "
+                          f"{pixel(img, 900, 365)}, expected (47, 49, 52)")
+        if pixel(img, 300, 700) != (240, 181, 131):
+            raise Failure(f"Sunset wallpaper pixel at (300,700) is "
+                          f"{pixel(img, 300, 700)}, expected (240, 181, 131)")
         if len(set(body[::997])) < 8:
             raise Failure("framebuffer looks blank")
         subprocess.run(["sips", "-s", "format", "png", SHOT_PPM, "--out", SHOT_PNG],

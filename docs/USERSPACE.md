@@ -86,13 +86,19 @@ format, PID, UID/GID and the contents of `/etc/cheater-release`.
 ### `velocityd` (Velocity desktop)
 
 A static Mach-O compositor built from `desktop/velocity/` with cgfx (graphics
-renderer) and the 8x16 bitmap font. `cheater-init` launches it before the
-serial shell. It opens `/dev/fb0` (requiring 32-bit XRGB, 1280x800 on QEMU) and
-`/dev/input0`, loads four CRI1 images from `/usr/share/velocity/`, and runs a
+renderer) and the 8x16 bitmap font. Its interface adapts PureDarwin's desktop
+layout (menu bar, floating dock, right-aligned desktop icons, Finder-style
+Files, Settings home/pane cards) inside one process; see `docs/DESKTOP.md`
+and `docs/DECISIONS.md` D-024 to D-027. `cheater-init` launches it before the
+serial shell. It opens `/dev/fb0` (requiring 32-bit XRGB, 1280x800 on QEMU)
+and `/dev/input0`, loads seventeen CRI1 images (three Cheater logos and
+fourteen rasterised PureDarwin icons) from `/usr/share/velocity/`, and runs a
 poll loop: drain all PS/2 input events, update state, repaint the full frame
-into a static 4 MB buffer and write it to `/dev/fb0`. Its apps (Welcome,
-Terminal, Files, Settings, About) are in-process modules, not separate
-executables. It logs exactly one startup line:
+into a static 4 MB buffer and write it to `/dev/fb0`. Wallpapers are four
+procedural PureDarwin gradient presets cached in memory, not files. Its apps
+(Welcome, Terminal, Files, Settings, About) are in-process modules, not
+separate executables. It paints and presents the first frame **before**
+logging exactly one startup line:
 
 ```
 velocityd: Velocity desktop ready (1280x800 XRGB, /dev/fb0 + /dev/input0)
@@ -110,10 +116,13 @@ See `docs/DESKTOP.md` for layout, input mapping and behavior.
 ├── usr/bin/cheaterfetch
 ├── usr/bin/velocityd
 ├── usr/share/velocity/
-│   ├── wallpaper.cri
-│   ├── logo.cri
-│   ├── logo-220.cri
-│   └── logo-86.cri
+│   ├── logo.cri, logo-220.cri, logo-86.cri
+│   ├── icon-files-48.cri, icon-terminal-48.cri, icon-settings-48.cri
+│   ├── icon-terminal-64.cri, icon-folder-64.cri, icon-volume-64.cri
+│   ├── icon-menu-search-16.cri, icon-menu-volume-16.cri, icon-menu-wifi-16.cri
+│   ├── icon-folder-16.cri, icon-volume-16.cri
+│   └── icon-pref-display-30.cri, icon-pref-locale-30.cri,
+│       icon-pref-software-30.cri
 ├── etc/cheater-release
 ├── etc/motd
 ├── etc/fstab
@@ -148,8 +157,9 @@ Outputs:
 The desktop is built separately with `make graphics` and `make desktop`:
 
 - `build/graphics/cgfx.o`, `build/graphics/iso_font.o`
-- `build/userspace/bin/velocityd` (static Mach-O x86_64, ~79 KB)
-- `build/assets/{wallpaper,logo,logo-220,logo-86}.cri`
+- `build/userspace/bin/velocityd` (static Mach-O x86_64, ~96 KB)
+- `build/assets/*.cri` (17 files: `logo`, `logo-220`, `logo-86` and the
+  `icon-*` set; no `wallpaper.cri`)
 
 `make rootfs` stages these into `build/rootfs/` and packs the CheaterFS archive.
 
@@ -180,8 +190,9 @@ the real Cheater XNU kernel with a CheaterFS archive root and executes `uname`,
 The graphical userspace test is `python3 scripts/gui-smoke.py`: it boots the
 same ESP image, checks `velocityd`'s startup line, types into the terminal,
 moves/clicks the PS/2 mouse through the QEMU monitor and validates the
-resulting framebuffer screenshots (`build/logs/gui-*.png`). It passed with 21
-screenshots on 2026-12-19; details are in `docs/TEST_RESULTS.md`.
+resulting framebuffer screenshots (`build/logs/gui-*.png`). The current
+PureDarwin-adapted layout is checked by 25 screenshots and 45 pixel/region
+checks; details and the latest result are in `docs/TEST_RESULTS.md`.
 
 The optical-medium variant is `make iso-smoke` (`scripts/iso-smoke.py`): it
 boots `build/image/cheater-os.iso` as QEMU's `-cdrom` with a pristine OVMF

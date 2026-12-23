@@ -28,8 +28,14 @@ SERIAL = os.path.join(LOGS, "qemu-gui-serial.log")
 MON_SOCK = "/tmp/cheater-velocity-mon.sock"
 SHOT_DIR = "/tmp/cheater-velocity-shots"
 
-TITLEBAR_FOCUSED = (37, 42, 54)  # 0x252A36
-CURSOR_PIXEL = (250, 248, 244)   # 0xFAF8F4 arrow fill
+FOCUS_RED = (255, 95, 87)         # focused close light 0xFF5F57
+INACTIVE_LIGHT = (201, 198, 194)  # inactive light traffic light 0xC9C6C2
+TITLE_DARK = (47, 49, 52)         # focused dark Terminal titlebar at row 17
+SIDEBAR = (232, 230, 230)         # Finder-style sidebar 0xE8E6E6
+SETTINGS_BG = (244, 241, 238)     # Settings background 0xF4F1EE
+SUNSET = (240, 181, 131)          # Sunset wallpaper corner pixel
+ORANGE = (242, 107, 29)           # Cheater orange accent 0xF26B1D
+CURSOR_PIXEL = (250, 248, 244)    # 0xFAF8F4 arrow fill
 
 KEY_NAMES = {
     " ": "spc", "-": "minus", "=": "equal", "/": "slash", ".": "dot",
@@ -385,214 +391,267 @@ def expect(cond: bool, msg: str) -> None:
 
 
 def run(t: GuiTest) -> None:
-    # 1. Startup desktop: Welcome + focused Terminal.
+    # 1. Startup desktop: Welcome (inactive) + focused Terminal, three desktop
+    # icons on the right and the floating dock at the bottom.
     t.park()
     t.shot("gui-01-startup")
     startup = t.img("gui-01-startup")
-    expect(pixel(startup, 800, 101) == TITLEBAR_FOCUSED,
-           "startup: focused Terminal title bar drawn at (800,101)")
-    expect(pixel(startup, 900, 690) != (0, 0, 0),
-           "startup: wallpaper frame presented to /dev/fb0")
+    expect(pixel(startup, 900, 365) == TITLE_DARK,
+           "startup: focused Terminal title bar drawn at (900,365)")
+    expect(pixel(startup, 602, 365) == FOCUS_RED,
+           "startup: focused close light drawn at (602,365)")
+    expect(pixel(startup, 66, 105) == INACTIVE_LIGHT,
+           "startup: Welcome title bar lights are inactive")
+    expect(pixel(startup, 300, 700) == SUNSET,
+           "startup: procedural Sunset wallpaper paints pixel (300,700)")
+    expect(pixel(startup, 640, 10) == (241, 215, 200),
+           "startup: translucent PureDarwin menu bar over the wallpaper")
 
     # 2. Terminal: help output, then real VFS commands and error handling.
+    term_box = (592, 392, 1240, 690)
     t.enter("help")
     t.shot("gui-02-terminal-help")
-    expect(region_hash(t.img("gui-02-terminal-help"), 692, 140, 1238, 468) !=
-           region_hash(startup, 692, 140, 1238, 468),
+    expect(region_hash(t.img("gui-02-terminal-help"), *term_box) !=
+           region_hash(startup, *term_box),
            "terminal: 'help' painted output into the window")
 
     for cmd in ("ls /", "cat /etc/cheater-release", "cheaterfetch",
                 "date", "echo hello velocity", "boguscmd"):
         t.enter(cmd)
     t.shot("gui-03-terminal-output")
-    expect(region_hash(t.img("gui-03-terminal-output"), 692, 140, 1238, 468) !=
-           region_hash(t.img("gui-02-terminal-help"), 692, 140, 1238, 468),
+    expect(region_hash(t.img("gui-03-terminal-output"), *term_box) !=
+           region_hash(t.img("gui-02-terminal-help"), *term_box),
            "terminal: ls/cat/cheaterfetch/echo/error output updated the screen")
 
     # 3. Dock hover tooltip + Files app.
-    t.move_to(611, 750)
+    t.move_to(553, 762)
     t.shot("gui-04-dock-hover-files")
-    expect(region_hash(t.img("gui-04-dock-hover-files"), 560, 676, 664, 714) !=
-           region_hash(startup, 560, 676, 664, 714),
+    expect(region_hash(t.img("gui-04-dock-hover-files"), 518, 696, 592, 733) !=
+           region_hash(startup, 518, 696, 592, 733),
            "dock: hovering the Files icon draws its tooltip")
-
     t.click()
     t.park()
     t.shot("gui-05-files-root")
     root_img = t.img("gui-05-files-root")
-    expect(root_img[2] != startup[2], "dock: clicking Files opened the Files window")
-    # Files window is centred at (350,170,580,400); list region.
-    list_box = (512, 250, 918, 530)
+    list_box = (450, 170, 1010, 640)
+    status_box = (445, 656, 1015, 677)
+    expect(pixel(root_img, 282, 95) == FOCUS_RED,
+           "dock: clicking Files opened the focused Files window")
+    expect(pixel(root_img, 270, 640) == SIDEBAR,
+           "files: Finder-style sidebar background at (270,640)")
     expect(region_hash(root_img, *list_box) !=
            region_hash(startup, *list_box),
-           "files: root directory entries are drawn in the list")
+           "files: root directory grid stands in for the desktop behind it")
 
-    # Sidebar "System" (/etc) row at screen (360..492, 258..290).
-    t.click_at(426, 274)
+    # Sidebar "System" (/etc) row at screen y 170..192.
+    t.click_at(348, 181)
     t.park()
     t.shot("gui-06-files-etc")
     etc_img = t.img("gui-06-files-etc")
     expect(region_hash(etc_img, *list_box) != region_hash(root_img, *list_box),
            "files: clicking sidebar System listed /etc")
-    status_box = (362, 536, 920, 566)
     expect(region_hash(etc_img, *status_box) !=
            region_hash(root_img, *status_box),
            "files: status bar updated to the new directory item count")
 
-    # Select /etc/cheater-release: parent row 0, file row 1 => screen y ~291.
-    t.click_at(650, 291)
+    # Select /etc/cheater-release: parent slot 0, file slot 1 (col 1, row 0).
+    t.click_at(619, 226)
     t.park()
     t.shot("gui-07-files-selected")
     sel_img = t.img("gui-07-files-selected")
-    expect(region_hash(sel_img, *status_box) != region_hash(etc_img, *status_box),
+    expect(region_hash(sel_img, *status_box) !=
+           region_hash(etc_img, *status_box),
            "files: selecting cheater-release shows its byte size in the status bar")
 
-    # Back to root via the ".." row (row 0 at screen y ~263).
-    t.click_at(650, 263)
+    # Toolbar back chevron returns to root.
+    t.click_at(466, 138)
     t.park()
+    root2 = t.grab("gui-files-root-again")
+    expect(region_hash(root2, *list_box) == region_hash(root_img, *list_box) and
+           region_hash(root2, *status_box) == region_hash(root_img, *status_box),
+           "files: toolbar back button returned to the root listing")
 
-    # 4. Drag the Files window by its title bar: (350,170) -> (630,320).
-    t.move_to(640, 190)
+    # 4. Drag the Files window by its title bar: (260,78) -> (460,188).
+    t.move_to(650, 95)
     t.mon.cmd("mouse_button 1")
     time.sleep(0.15)
-    t.move_to(760, 250, 0.08)
-    t.move_to(920, 340, 0.12)
+    t.move_to(760, 150, 0.08)
+    t.move_to(850, 205, 0.12)
     t.mon.cmd("mouse_button 0")
     time.sleep(0.35)
     t.park()
     t.shot("gui-08-window-dragged")
     drag_img = t.img("gui-08-window-dragged")
-    expect(pixel(drag_img, 800, 330) == TITLEBAR_FOCUSED,
-           "window: title-bar drag moved Files to (630,320)")
-    expect(pixel(drag_img, 400, 185) != TITLEBAR_FOCUSED,
-           "window: Files title bar no longer occupies its old position")
+    expect(pixel(drag_img, 482, 205) == FOCUS_RED,
+           "window: title-bar drag moved Files to (460,188)")
+    expect(pixel(drag_img, 282, 95) != FOCUS_RED,
+           "window: old Files title bar position was vacated")
 
-    # 5. Minimize Terminal via yellow button (local 46,20 -> screen 730,116).
-    t.click_at(730, 116)
+    # 5. Focus Terminal from the dock, minimize via yellow, restore via dock.
+    t.click_at(607, 762)
+    t.park()
+    t.shot("gui-10-terminal-focused")
+    focus_img = t.img("gui-10-terminal-focused")
+    expect(pixel(focus_img, 602, 365) == FOCUS_RED and
+           pixel(focus_img, 900, 365) == TITLE_DARK,
+           "dock: Terminal icon raised and focused the Terminal window")
+    t.click_at(626, 365)
     t.park()
     t.shot("gui-09-terminal-minimized")
     min_img = t.img("gui-09-terminal-minimized")
-    expect(pixel(min_img, 800, 101) != TITLEBAR_FOCUSED,
+    expect(pixel(min_img, 900, 365) != TITLE_DARK,
            "window: yellow button minimized Terminal")
-    # Restore from the Terminal dock icon.
-    t.click_at(553, 750)
+    expect(pixel(min_img, 602, 365) != FOCUS_RED,
+           "window: minimized Terminal no longer draws focused lights")
+    t.click_at(607, 762)
     t.park()
-    expect(True, "dock: Terminal icon click returned (window restored)")
     t.shot("gui-10-terminal-restored")
     restored_img = t.img("gui-10-terminal-restored")
-    expect(pixel(restored_img, 800, 101) == TITLEBAR_FOCUSED,
+    expect(pixel(restored_img, 602, 365) == FOCUS_RED and
+           pixel(restored_img, 900, 365) == TITLE_DARK,
            "window: dock click restored and focused Terminal")
 
-    # 6. Maximize/restore via green button (local 70,20 -> screen 754,116).
-    t.click_at(754, 116)
+    # 6. Maximize/restore via green button (screen 650,365 -> 78,47).
+    t.click_at(650, 365)
     t.park()
     t.shot("gui-11-terminal-maximized")
     max_img = t.img("gui-11-terminal-maximized")
-    expect(pixel(max_img, 1200, 60) == TITLEBAR_FOCUSED,
-           "window: green button maximized Terminal across the screen")
-    expect(pixel(max_img, 620, 60) == TITLEBAR_FOCUSED,
-           "window: maximized Terminal title bar covers desktop outside its old bounds")
-    t.click_at(78, 56)  # green button inside the maximized frame
+    expect(pixel(max_img, 30, 47) == FOCUS_RED,
+           "window: green button maximized Terminal; close light at (30,47)")
+    expect(pixel(max_img, 900, 45) == (47, 49, 53) and
+           pixel(max_img, 1240, 45) == (47, 49, 53),
+           "window: maximized Terminal title bar spans the desktop")
+    t.click_at(78, 47)  # green button inside the maximized frame
     t.park()
     t.shot("gui-12-terminal-restored-size")
     size_img = t.img("gui-12-terminal-restored-size")
-    expect(pixel(size_img, 1200, 60) != TITLEBAR_FOCUSED and
-           pixel(size_img, 800, 101) == TITLEBAR_FOCUSED,
+    expect(pixel(size_img, 602, 365) == FOCUS_RED and
+           pixel(size_img, 900, 365) == TITLE_DARK,
            "window: green button restored the original Terminal bounds")
+    expect(pixel(size_img, 1240, 45) != (47, 49, 53),
+           "window: restored Terminal no longer covers the top-right desktop")
 
-    # 7. Settings: appearance toggles from the dock icon (669,750).
-    t.click_at(669, 750)
+    # 7. Welcome window button "About Cheater OS" (screen 336,459).
+    t.click_at(336, 459)
+    t.park()
+    t.shot("gui-17-welcome-about")
+    welcome_about = t.img("gui-17-welcome-about")
+    expect(pixel(welcome_about, 382, 185) == FOCUS_RED,
+           "welcome: About Cheater OS button opened the focused About window")
+    t.click_at(382, 185)  # close About via its red light
+    t.park()
+    t.shot("gui-about-closed")
+    expect(pixel(t.img("gui-about-closed"), 382, 185) != FOCUS_RED,
+           "window: red button closed the About window")
+
+    # 8. Settings: home, appearance switches, icon toggle, wallpaper picker.
+    t.click_at(661, 762)
     t.park()
     t.shot("gui-13-settings")
     set_img = t.img("gui-13-settings")
-    expect(pixel(set_img, 850, 240) == (23, 26, 33),
-           "dock: Settings window opened at its centred bounds")
+    expect(pixel(set_img, 282, 105) == FOCUS_RED,
+           "dock: Settings icon opened the focused Settings window")
+    expect(pixel(set_img, 980, 640) == SETTINGS_BG,
+           "settings: light PureDarwin background at (980,640)")
 
-    wallpaper_box = (100, 560, 600, 700)  # free desktop area below Welcome
+    wallpaper_box = (60, 520, 240, 700)  # free desktop area left of Settings
     before_dim = region_avg(set_img, *wallpaper_box)
-    t.click_at(600, 299)  # row 0: Dim wallpaper
+    t.click_at(600, 464)  # row 0: Dim picture
     t.park()
     t.shot("gui-14-settings-dim")
     dim_img = t.img("gui-14-settings-dim")
     after_dim = region_avg(dim_img, *wallpaper_box)
     expect(after_dim < before_dim * 0.90,
-           f"settings: Dim wallpaper darkened the desktop ({before_dim:.1f} -> {after_dim:.1f})")
+           f"settings: Dim picture darkened the wallpaper ({before_dim:.1f} -> {after_dim:.1f})")
 
-    topbar_box = (1040, 4, 1270, 28)
+    topbar_box = (1204, 2, 1278, 24)
     before_clock = region_hash(dim_img, *topbar_box)
-    t.click_at(600, 427)  # row 2: 24-hour clock
+    t.click_at(600, 556)  # row 2: 24-hour clock
     t.park()
     t.shot("gui-15-settings-12h")
     clock_img = t.img("gui-15-settings-12h")
     expect(region_hash(clock_img, *topbar_box) != before_clock,
-           "settings: 24-hour clock toggle reformatted the top-bar clock")
+           "settings: 24-hour clock toggle reformatted the menu-bar clock")
 
-    icons_box = (20, 60, 94, 330)
+    icons_box = (1170, 30, 1270, 342)
+    title_box = (0, 0, 400, 26)  # logo + "Velocity / Settings", no clock
     icons_on = region_hash(clock_img, *icons_box)
-    t.click_at(600, 363)  # row 1: Desktop icons off
+    title_on = region_hash(clock_img, *title_box)
+    t.click_at(600, 510)  # row 1: Desktop icons off
     t.park()
     t.shot("gui-16-settings-icons-off")
-    icons_off = t.img("gui-16-settings-icons-off")
-    expect(region_hash(icons_off, *icons_box) != icons_on,
-           "settings: Desktop icons toggle removed the desktop shortcuts")
-    title_box = (0, 0, 400, 32)  # logo + "Velocity / Settings", no clock
-    expect(region_hash(icons_off, *title_box) ==
-           region_hash(clock_img, *title_box),
-           "settings: top-bar branding is unaffected by toggling desktop icons")
-    t.click_at(600, 363)  # row 1: Desktop icons back on
+    off_img = t.img("gui-16-settings-icons-off")
+    expect(region_hash(off_img, *icons_box) != icons_on,
+           "settings: Desktop icons toggle removed the right-hand icon column")
+    expect(region_hash(off_img, *title_box) == title_on,
+           "settings: menu-bar branding is unaffected by toggling desktop icons")
+    t.click_at(600, 510)  # row 1: Desktop icons back on
     t.park()
     back_img = t.grab("gui-icons-back")
     expect(region_hash(back_img, *icons_box) == icons_on,
            "settings: Desktop icons toggle re-enabled the shortcuts exactly")
 
-    # 8. Desktop icon "Cheater OS" opens About (click at 50,280).
-    t.click_at(50, 280)
+    # Home tile 1 "Desktop" opens the wallpaper pane; select Lagoon swatch.
+    t.click_at(548, 371)
     t.park()
-    t.shot("gui-17-about")
-    about_img = t.img("gui-17-about")
-    expect(pixel(about_img, 850, 148) == TITLEBAR_FOCUSED,
+    t.shot("gui-16b-settings-wallpaper-pane")
+    wpane = t.img("gui-16b-settings-wallpaper-pane")
+    expect(region_hash(wpane, 300, 165, 980, 270) !=
+           region_hash(clock_img, 300, 165, 980, 270),
+           "settings: Desktop tile opened the wallpaper pane")
+    t.click_at(548, 310)  # Lagoon swatch
+    t.park()
+    t.shot("gui-17-wallpaper-lagoon")
+    lagoon_img = t.img("gui-17-wallpaper-lagoon")
+    expect(pixel(lagoon_img, 548, 275) == ORANGE,
+           "settings: selected Lagoon swatch carries the orange ring")
+    expect(region_hash(lagoon_img, *wallpaper_box) !=
+           region_hash(wpane, *wallpaper_box),
+           "settings: selecting Lagoon repainted the desktop wallpaper")
+    t.click_at(356, 141)  # back chevron -> home
+    t.park()
+    home_again = t.grab("gui-settings-home-again")
+    expect(region_hash(home_again, 300, 165, 980, 270) !=
+           region_hash(wpane, 300, 165, 980, 270),
+           "settings: back chevron returned to the home banner")
+
+    # 9. Desktop icon "Cheater OS" opens About.
+    t.click_at(1240, 288)
+    t.park()
+    t.shot("gui-18-about-from-desktop")
+    desktop_about = t.img("gui-18-about-from-desktop")
+    expect(pixel(desktop_about, 382, 185) == FOCUS_RED,
            "desktop: Cheater OS icon opened the focused About window")
-
-    # Close About via red button (About at 390,144; local 22,20).
-    t.click_at(412, 164)
+    t.click_at(382, 185)  # close About
     t.park()
-    closed_img = t.grab("gui-about-closed")
-    expect(pixel(closed_img, 850, 148) != TITLEBAR_FOCUSED,
-           "window: red button closed the About window")
+    closed_img = t.grab("gui-about-closed-2")
+    expect(pixel(closed_img, 382, 185) != FOCUS_RED,
+           "window: red button closed the desktop-opened About window")
 
-    # 9. Welcome window button "About Cheater OS" (screen 384,464).
-    t.click_at(384, 464)
-    t.park()
-    t.shot("gui-18-about-from-welcome")
-    expect(pixel(t.img("gui-18-about-from-welcome"), 850, 148) == TITLEBAR_FOCUSED,
-           "welcome: About Cheater OS button opened About")
-    t.click_at(412, 164)  # close it again
-    t.park()
-
-    # 10. Remaining dock icon: About, then hover tooltip for About.
-    t.move_to(727, 750)
+    # 10. Dock About icon hover tooltip and click.
+    t.move_to(726, 762)
     t.shot("gui-19-dock-about-hover")
-    expect(region_hash(t.img("gui-19-dock-about-hover"), 680, 676, 776, 714) !=
-           region_hash(t.img("gui-18-about-from-welcome"), 680, 676, 776, 714),
+    expect(region_hash(t.img("gui-19-dock-about-hover"), 689, 696, 766, 733) !=
+           region_hash(closed_img, 689, 696, 766, 733),
            "dock: hovering About draws its tooltip")
     t.click()
     t.park()
     t.shot("gui-20-about-from-dock")
-    expect(pixel(t.img("gui-20-about-from-dock"), 850, 148) == TITLEBAR_FOCUSED,
-           "dock: About icon opened the About window")
+    dock_about = t.img("gui-20-about-from-dock")
+    expect(pixel(dock_about, 382, 185) == FOCUS_RED,
+           "dock: About icon opened the focused About window")
 
-    # 11. Terminal command 'open' / 'exit' integration on the real desktop.
-    # Restore Terminal from the dock, focus it, and run 'clear' + 'exit'.
-    t.click_at(553, 750)  # Terminal dock icon focuses Terminal
+    # 11. Terminal command 'clear' / 'exit' integration on the real desktop.
+    t.click_at(607, 762)  # Terminal dock icon focuses Terminal
     t.park()
     t.enter("clear")
     t.enter("exit")
     t.park()
     t.shot("gui-21-terminal-exit")
     ex_img = t.img("gui-21-terminal-exit")
-    expect(pixel(ex_img, 800, 101) != TITLEBAR_FOCUSED,
+    expect(pixel(ex_img, 900, 365) != TITLE_DARK,
            "terminal: 'clear' + 'exit' closed the Terminal window")
-    expect(pixel(ex_img, 850, 148) == TITLEBAR_FOCUSED,
+    expect(pixel(ex_img, 382, 185) == FOCUS_RED,
            "window: closing Terminal returned focus to the About window")
     serial = t.serial_text()
     for bad in ("Kernel panic", "panic(cpu", "Failed to send exception",

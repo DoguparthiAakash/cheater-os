@@ -73,32 +73,69 @@ startup is still about 0.56 s because TCG is translating and warming cold code.
 
 ## CRI assets
 
-`scripts/mkassets.py` generates uncompressed CRI1 files from the repository
-branding sources:
+`scripts/mkassets.py` generates 17 uncompressed CRI1 files from repository
+sources (no wallpapers: desktop pictures are procedural, see below):
 
-| Asset | Size | Dimensions | Use |
+| Asset | Dimensions | Source | Use |
 |---|---|---|---|
-| `wallpaper.cri` | 4,096,016 B | 1280x800 | full-screen wallpaper (opaque) |
-| `logo.cri` | 194,896 B | 420x116 | Welcome and About logo |
-| `logo-220.cri` | 53,696 B | 220x61 | watermark above the dock |
-| `logo-86.cri` | 8,272 B | 86x24 | top-bar mark |
+| `logo.cri` | 420x116 | cropped canonical mark via `sips` | orange/white mask (logo art) |
+| `logo-220.cri` | 220x61 | same | Welcome/About/banner logo |
+| `logo-86.cri` | 86x24 | same | menu bar mark and About dock tile |
+| `icon-files-48.cri` | 48x48 | `assets/puredarwin/icons/dock-files.svg` | dock Files |
+| `icon-terminal-48.cri` | 48x48 | `dock-terminal.svg` | dock Terminal |
+| `icon-settings-48.cri` | 48x48 | `dock-settings.svg` | dock Settings |
+| `icon-terminal-64.cri` | 64x64 | `dock-terminal.svg` | desktop Terminal |
+| `icon-folder-64.cri` | 64x64 | `finder-folder.svg` | Files folders and `..` |
+| `icon-volume-64.cri` | 64x64 | `finder-volume.svg` | desktop Computer |
+| `icon-menu-search-16.cri` | 16x16 | `menu-search.svg` | menu bar/Settings search glyph |
+| `icon-menu-volume-16.cri` | 16x16 | `menu-volume.svg` | menu bar volume glyph |
+| `icon-menu-wifi-16.cri` | 16x16 | `menu-wifi.svg` | menu bar Wi-Fi glyph |
+| `icon-folder-16.cri` | 16x16 | `finder-folder.svg` | Files sidebar folders |
+| `icon-volume-16.cri` | 16x16 | `finder-volume.svg` | Files sidebar Root |
+| `icon-pref-display-30.cri` | 30x30 | `pref-display.svg` | Settings Appearance tile |
+| `icon-pref-locale-30.cri` | 30x30 | `pref-locale.svg` | Settings Desktop tile |
+| `icon-pref-software-30.cri` | 30x30 | `pref-software.svg` | Settings About tile |
+
+The three logos are made from `assets/branding/leaping-cheater-jaguar.png`
+(2172x724) using `sips`; luminance becomes alpha and pixels are white so
+cgfx can tint them Cheater orange or white. The SVG icons come from
+PureDarwin commit `58a6c90981a9ace630ec60970a965a95d08080dc` (Trenta Icons by
+Kevin Doyle, CC BY-SA 4.0; notices in `assets/puredarwin/`). Because cgfx has
+no SVG decoder, `scripts/mkassets.py` builds `scripts/svg2png.m` into
+`build/tools/svg2png` (host clang + AppKit), rasterises each SVG to RGBA PNG
+at the target size, decodes the PNG in pure Python and packs it as CRI1.
+`scripts/test.sh` checks all 17 files and rejects a stale `wallpaper.cri`.
 
 The canonical source artwork remains
-`assets/branding/leaping-cheater-jaguar.png` (2172x724, supplied by the project
-owner). `logo.png`, `logo-monochrome.png` and `wordmark.png` are copies of it;
-the `.svg` files in that directory are earlier drafts kept for reference.
+`assets/branding/leaping-cheater-jaguar.png` (supplied by the project owner);
+the `.svg` drafts in that directory are kept for reference.
+
+## Procedural wallpapers
+
+`wallpaper.cri` is retired. `render.c` ports PureDarwin's four
+`DesktopPictures` gradients (Sunset, Lagoon, Dusk, Graphite) from
+`assets/puredarwin/gradients.js` into a small runtime rasteriser. The full
+1280x800 picture is generated once per preset/resolution into a cached
+`wallpaper_buf` (4,096,000 bytes in BSS, owned by `velocity_state`), while
+four lazily built 160x96 thumbnails feed the Settings swatches and the banner
+cover-samples the cached full picture. On ordinary frames the cached rows are
+copied into the screen buffer. This avoids a 4 MB asset in the root archive
+and keeps the embedded ISO ESP under El Torito's 32 MB 16-bit sector limit.
 
 ## Velocity render pipeline
 
 Each dirty frame in `velocityd`:
 
-1. `vel_render` copies the screen-sized opaque wallpaper into the screen
-   buffer with 64-bit words (no per-pixel alpha test for the full-screen case);
-2. if Settings' **Dim wallpaper** is on, blends black over the whole screen at
+1. `vel_render` regenerates the cached procedural wallpaper if the preset or
+   screen size changed, then copies its 1280x800 rows into the screen buffer;
+2. if Settings' **Dim picture** is on, blends black over the whole screen at
    alpha 72/255;
-3. draws the watermark, desktop icons, dock and windows in z-order;
-4. draws the top bar (vertical gradient, logo, active app name, date, clock);
-5. draws the dock, hover highlight and tooltip;
+3. draws the PureDarwin-style desktop icons (unless disabled), then windows in
+   z-order;
+4. draws the translucent menu bar (orange logo, `Velocity` and active app,
+   clock and status glyphs);
+5. draws the floating translucent dock with hover magnification, running dots
+   and tooltip;
 6. draws the software cursor last.
 
 `present()` writes the whole `fb_info.size` (4,096,000 bytes) to `/dev/fb0`
@@ -114,28 +151,37 @@ double buffering and native/non-TCG hardware measurements.
 
 | Name | Value | Use |
 |---|---|---|
-| Cheater Orange | `#F26B1D` | primary accent |
-| Cheater Orange Hi | `#FF8A3D` | hover/highlight accent |
-| Ember | `#C2410C` | pressed/dark accent |
-| Ink | `#111318` | dark background |
-| Graphite | `#1C1F26` | panels |
-| Cloud | `#F5F2EC` | light background |
-| Sand | `#D9CFC1` | secondary neutral |
-| Cursor fill | `#FAF8F4` | software cursor arrow (also the smoke test's pointer probe pixel) |
+| Cheater Orange | `#F26B1D` | primary accent (PureDarwin blue replaced) |
+| Cheater Orange Hi | `#FF8A3D` | Terminal prompt and hover accent |
+| Ember | `#C2410C` | reserved dark accent (not used by desktop chrome) |
+| Terminal bg / fg | `#1D1F21` / `#D8D8D8` | dark Terminal window |
+| Window bg / paper | `#F4F1EE` / `#FFFFFF` | light windows / Files content |
+| Sidebar | `#E8E6E6` | Files places list |
+| Cursor fill/outline | `#FAF8F4` / `#101216` | software cursor arrow (the fill is the smoke test's pointer probe pixel) |
+
+The rest of the PureDarwin colour semantics (focus dark/light title bar
+gradients, traffic lights `#FF5F57`/`#FEBC2E`/`#28C840`, translucent white
+menu bar/dock, orange Settings ring) live in `desktop/velocity/render.c` and
+are listed in `docs/DESKTOP.md`.
 
 ## Fonts
 
 The current desktop renders text with the bundled `iso_font.c` 8x16 bitmap
-font at integer scales 1x and 2x. The `assets/fonts/` Inter and JetBrains Mono
-files remain planned for a future vector/rasterizer path; they are not used by
-cgfx yet. `cgfx_text` uses simple bitmap blitting with no anti-aliasing.
+font at integer scales 1x and 2x. PureDarwin's type sizes are approximated:
+body text is scale 1 (bold via a second blit at `x+1`) and large titles
+(`Cheater OS`, About/Settings banner) are scale 2. The `assets/fonts/` Inter
+and JetBrains Mono files remain planned for a future vector/rasterizer path;
+they are not used by cgfx yet. `cgfx_text` uses simple bitmap blitting with no
+anti-aliasing, and `cgfx_text_clip` clips per glyph without blending.
 
 ## Verification
 
 - `make graphics` builds `build/graphics/cgfx.o` and `iso_font.o`.
 - `make desktop` builds `build/userspace/bin/velocityd` and the CRI assets.
-- `make test` validates the CRI headers/sizes/alpha, the archive contents and
-  the host preview (`tools/velocity-preview/render.sh`).
+- `make test` validates the 17-asset CRI set (dimensions, logo alpha, icon
+  coverage, no `wallpaper.cri`), the archive contents and the 12 host preview
+  scenarios (`tools/velocity-preview/render.sh`), including that the four
+  procedural wallpapers and the Settings panes render distinctly.
 - `python3 scripts/gui-smoke.py` boots QEMU, reads framebuffer screenshots and
   verifies rendered regions, text changes, dimming, icon toggles, window
   movement and pointer position. Screenshots are in `build/logs/gui-*.png` and

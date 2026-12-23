@@ -13,21 +13,63 @@ static cheater_uint32_t wall_px[1280 * 800];
 static cheater_uint32_t logo_px[420 * 140];
 static cheater_uint32_t logo_sm_px[220 * 80];
 static cheater_uint32_t logo_top_px[110 * 44];
+static cheater_uint32_t files48_px[48 * 48];
+static cheater_uint32_t terminal48_px[48 * 48];
+static cheater_uint32_t settings48_px[48 * 48];
+static cheater_uint32_t terminal64_px[64 * 64];
+static cheater_uint32_t folder64_px[64 * 64];
+static cheater_uint32_t volume64_px[64 * 64];
+static cheater_uint32_t search16_px[16 * 16];
+static cheater_uint32_t volume16_px[16 * 16];
+static cheater_uint32_t wifi16_px[16 * 16];
+static cheater_uint32_t folder16_px[16 * 16];
+static cheater_uint32_t menu_volume16_px[16 * 16];
+static cheater_uint32_t display30_px[30 * 30];
+static cheater_uint32_t locale30_px[30 * 30];
+static cheater_uint32_t software30_px[30 * 30];
+
+static void
+load_asset(const char *name, cheater_uint32_t *storage, int pixels,
+           cgfx_image *out)
+{
+    char path[256];
+    snprintf(path, sizeof(path), "build/assets/%s", name);
+    if (cgfx_load_cri(path, storage, pixels, out) != 0) {
+        fprintf(stderr, "asset load failed: %s (run scripts/build-desktop.sh)\n",
+                path);
+        exit(1);
+    }
+}
 
 static void
 load_assets(void)
 {
-    if (cgfx_load_cri("build/assets/wallpaper.cri", wall_px, 1280 * 800,
-                      &st.wallpaper) != 0 ||
-        cgfx_load_cri("build/assets/logo.cri", logo_px, 420 * 140,
-                      &st.logo) != 0 ||
-        cgfx_load_cri("build/assets/logo-220.cri", logo_sm_px, 220 * 80,
-                      &st.logo_small) != 0 ||
-        cgfx_load_cri("build/assets/logo-86.cri", logo_top_px, 110 * 44,
-                      &st.logo_top) != 0) {
-        fprintf(stderr, "asset load failed (run scripts/build-desktop.sh)\n");
-        exit(1);
-    }
+    load_asset("logo.cri", logo_px, 420 * 140, &st.logo);
+    load_asset("logo-220.cri", logo_sm_px, 220 * 80, &st.logo_small);
+    load_asset("logo-86.cri", logo_top_px, 110 * 44, &st.logo_top);
+    load_asset("icon-files-48.cri", files48_px, 48 * 48, &st.icon_files48);
+    load_asset("icon-terminal-48.cri", terminal48_px, 48 * 48,
+               &st.icon_terminal48);
+    load_asset("icon-settings-48.cri", settings48_px, 48 * 48,
+               &st.icon_settings48);
+    load_asset("icon-terminal-64.cri", terminal64_px, 64 * 64,
+               &st.icon_terminal64);
+    load_asset("icon-folder-64.cri", folder64_px, 64 * 64, &st.icon_folder64);
+    load_asset("icon-volume-64.cri", volume64_px, 64 * 64, &st.icon_volume64);
+    load_asset("icon-menu-search-16.cri", search16_px, 16 * 16,
+               &st.icon_menu_search16);
+    load_asset("icon-volume-16.cri", volume16_px, 16 * 16, &st.icon_volume16);
+    load_asset("icon-menu-wifi-16.cri", wifi16_px, 16 * 16,
+               &st.icon_menu_wifi16);
+    load_asset("icon-folder-16.cri", folder16_px, 16 * 16, &st.icon_folder16);
+    load_asset("icon-menu-volume-16.cri", menu_volume16_px, 16 * 16,
+               &st.icon_menu_volume16);
+    load_asset("icon-pref-display-30.cri", display30_px, 30 * 30,
+               &st.pref_display30);
+    load_asset("icon-pref-locale-30.cri", locale30_px, 30 * 30,
+               &st.pref_locale30);
+    load_asset("icon-pref-software-30.cri", software30_px, 30 * 30,
+               &st.pref_software30);
 }
 
 long
@@ -43,6 +85,7 @@ init_state(void)
     st.sw = 1280;
     st.sh = 800;
     st.screen = screen_px;
+    st.wallpaper_buf = wall_px;
     st.fb_info.width = 1280;
     st.fb_info.height = 800;
     st.fb_info.stride = 5120;
@@ -52,9 +95,10 @@ init_state(void)
     st.setting_dim = 0;
     st.setting_icons = 1;
     st.setting_clock24 = 1;
+    st.setting_wallpaper = VEL_WP_SUNSET;
     st.active_win = -1;
     st.mouse_x = 930;
-    st.mouse_y = 548;
+    st.mouse_y = 290;
     st.now_sec = (long)time(NULL);
     load_assets();
 }
@@ -64,14 +108,14 @@ fake_files(vel_window *w)
 {
     static const char *names[] = {
         "bin", "dev", "etc", "proc", "root", "sbin", "system", "tmp",
-        "usr", "var"
+        "usr", "var", "cheater-release", "motd"
     };
-    w->files_count = 10;
-    for (int i = 0; i < 10; i++) {
+    w->files_count = (int)(sizeof(names) / sizeof(names[0]));
+    for (int i = 0; i < w->files_count; i++) {
         snprintf(w->files_entries[i], VEL_FILES_NAME_LEN, "%s", names[i]);
-        w->files_is_dir[i] = 1;
+        w->files_is_dir[i] = i < 10 ? 1 : 0;
     }
-    snprintf(w->files_status, sizeof(w->files_status), "10 items in /");
+    snprintf(w->files_status, sizeof(w->files_status), "12 items in /");
 }
 
 static void
@@ -118,7 +162,16 @@ main(int argc, char **argv)
         fake_files(&st.wins[vel_win_find(&st, VEL_WIN_FILES)]);
     } else if (strcmp(scenario, "settings") == 0) {
         vel_win_open(&st, VEL_WIN_SETTINGS);
+    } else if (strcmp(scenario, "settings_appearance") == 0) {
+        vel_win_open(&st, VEL_WIN_SETTINGS);
+        st.wins[vel_win_find(&st, VEL_WIN_SETTINGS)].settings_pane =
+            VEL_SET_PANE_APPEARANCE;
         st.setting_dim = 1;
+    } else if (strcmp(scenario, "settings_wallpaper") == 0) {
+        vel_win_open(&st, VEL_WIN_SETTINGS);
+        st.wins[vel_win_find(&st, VEL_WIN_SETTINGS)].settings_pane =
+            VEL_SET_PANE_WALLPAPER;
+        st.setting_wallpaper = VEL_WP_LAGOON;
     } else if (strcmp(scenario, "about") == 0) {
         vel_win_open(&st, VEL_WIN_ABOUT);
     } else if (strcmp(scenario, "terminal") == 0) {
@@ -131,13 +184,21 @@ main(int argc, char **argv)
         st.wins[t].term_input_len = 5;
     } else if (strcmp(scenario, "welcome") == 0) {
         vel_win_open(&st, VEL_WIN_WELCOME);
+    } else if (strcmp(scenario, "wallpaper_lagoon") == 0) {
+        st.setting_wallpaper = VEL_WP_LAGOON;
+    } else if (strcmp(scenario, "wallpaper_dusk") == 0) {
+        st.setting_wallpaper = VEL_WP_DUSK;
+    } else if (strcmp(scenario, "wallpaper_graphite") == 0) {
+        st.setting_wallpaper = VEL_WP_GRAPHITE;
+    } else if (strcmp(scenario, "start_dock") == 0) {
+        vel_win_open(&st, VEL_WIN_WELCOME);
+        vel_win_open(&st, VEL_WIN_TERMINAL);
+        /* hover the Terminal tile in the floating dock */
+        st.mouse_x = 607;
+        st.mouse_y = 762;
     } else {
         vel_win_open(&st, VEL_WIN_WELCOME);
         vel_win_open(&st, VEL_WIN_TERMINAL);
-        if (strcmp(scenario, "start_dock") == 0) {
-            st.mouse_x = 640;
-            st.mouse_y = 750;
-        }
     }
 
     vel_render(&st);

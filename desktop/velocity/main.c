@@ -12,6 +12,20 @@ static cheater_uint32_t wallpaper_buffer[VEL_MAX_PIXELS];
 static cheater_uint32_t logo_buffer[420 * 140];
 static cheater_uint32_t logo_small_buffer[220 * 80];
 static cheater_uint32_t logo_top_buffer[110 * 44];
+static cheater_uint32_t icon_files48_buf[48 * 48];
+static cheater_uint32_t icon_terminal48_buf[48 * 48];
+static cheater_uint32_t icon_settings48_buf[48 * 48];
+static cheater_uint32_t icon_terminal64_buf[64 * 64];
+static cheater_uint32_t icon_folder64_buf[64 * 64];
+static cheater_uint32_t icon_volume64_buf[64 * 64];
+static cheater_uint32_t icon_search16_buf[16 * 16];
+static cheater_uint32_t icon_volume16_buf[16 * 16];
+static cheater_uint32_t icon_wifi16_buf[16 * 16];
+static cheater_uint32_t icon_folder16_buf[16 * 16];
+static cheater_uint32_t icon_menu_volume16_buf[16 * 16];
+static cheater_uint32_t pref_display30_buf[30 * 30];
+static cheater_uint32_t pref_locale30_buf[30 * 30];
+static cheater_uint32_t pref_software30_buf[30 * 30];
 
 static void
 err(const char *s)
@@ -66,29 +80,58 @@ vel_host_open_fb(velocity_state *s)
     return 0;
 }
 
+static int
+load_asset(const char *name, cheater_uint32_t *storage, int max_pixels,
+           cgfx_image *out)
+{
+    char path[96];
+    char msg[160];
+
+    cheater_strcpy(path, "/usr/share/velocity/");
+    cheater_strcat(path, name);
+    if (cgfx_load_cri(path, storage, max_pixels, out) == 0) {
+        return 0;
+    }
+    cheater_strcpy(msg, "velocityd: failed to load ");
+    cheater_strcat(msg, path);
+    cheater_strcat(msg, "\n");
+    err(msg);
+    return -1;
+}
+
 int
 vel_load_assets(velocity_state *s)
 {
-    if (cgfx_load_cri("/usr/share/velocity/wallpaper.cri", wallpaper_buffer,
-                      VEL_MAX_PIXELS, &s->wallpaper) != 0) {
-        err("velocityd: failed to load /usr/share/velocity/wallpaper.cri\n");
-        return -1;
-    }
-    if (cgfx_load_cri("/usr/share/velocity/logo.cri", logo_buffer,
-                      (int)(sizeof(logo_buffer) / 4), &s->logo) != 0) {
-        err("velocityd: failed to load /usr/share/velocity/logo.cri\n");
-        return -1;
-    }
-    if (cgfx_load_cri("/usr/share/velocity/logo-220.cri", logo_small_buffer,
-                      (int)(sizeof(logo_small_buffer) / 4),
-                      &s->logo_small) != 0) {
-        err("velocityd: failed to load /usr/share/velocity/logo-220.cri\n");
-        return -1;
-    }
-    if (cgfx_load_cri("/usr/share/velocity/logo-86.cri", logo_top_buffer,
-                      (int)(sizeof(logo_top_buffer) / 4), &s->logo_top) != 0) {
-        err("velocityd: failed to load /usr/share/velocity/logo-86.cri\n");
-        return -1;
+    struct {
+        const char *name;
+        cheater_uint32_t *storage;
+        int pixels;
+        cgfx_image *out;
+    } assets[] = {
+        { "logo.cri", logo_buffer, 420 * 140, &s->logo },
+        { "logo-220.cri", logo_small_buffer, 220 * 80, &s->logo_small },
+        { "logo-86.cri", logo_top_buffer, 110 * 44, &s->logo_top },
+        { "icon-files-48.cri", icon_files48_buf, 48 * 48, &s->icon_files48 },
+        { "icon-terminal-48.cri", icon_terminal48_buf, 48 * 48, &s->icon_terminal48 },
+        { "icon-settings-48.cri", icon_settings48_buf, 48 * 48, &s->icon_settings48 },
+        { "icon-terminal-64.cri", icon_terminal64_buf, 64 * 64, &s->icon_terminal64 },
+        { "icon-folder-64.cri", icon_folder64_buf, 64 * 64, &s->icon_folder64 },
+        { "icon-volume-64.cri", icon_volume64_buf, 64 * 64, &s->icon_volume64 },
+        { "icon-menu-search-16.cri", icon_search16_buf, 16 * 16, &s->icon_menu_search16 },
+        { "icon-volume-16.cri", icon_volume16_buf, 16 * 16, &s->icon_volume16 },
+        { "icon-menu-wifi-16.cri", icon_wifi16_buf, 16 * 16, &s->icon_menu_wifi16 },
+        { "icon-folder-16.cri", icon_folder16_buf, 16 * 16, &s->icon_folder16 },
+        { "icon-menu-volume-16.cri", icon_menu_volume16_buf, 16 * 16, &s->icon_menu_volume16 },
+        { "icon-pref-display-30.cri", pref_display30_buf, 30 * 30, &s->pref_display30 },
+        { "icon-pref-locale-30.cri", pref_locale30_buf, 30 * 30, &s->pref_locale30 },
+        { "icon-pref-software-30.cri", pref_software30_buf, 30 * 30, &s->pref_software30 },
+    };
+
+    for (unsigned i = 0; i < sizeof(assets) / sizeof(assets[0]); i++) {
+        if (load_asset(assets[i].name, assets[i].storage, assets[i].pixels,
+                       assets[i].out) != 0) {
+            return -1;
+        }
     }
     return 0;
 }
@@ -224,6 +267,22 @@ main(long argc, char **argv, char **envp)
         return 1;
     }
 
+    s->wallpaper_buf = wallpaper_buffer;
+    s->mouse_x = s->sw / 2;
+    s->mouse_y = s->sh / 2;
+    s->now_sec = vel_now_seconds();
+    s->last_minute = vel_minute_of(s->now_sec);
+
+    vel_win_open(s, VEL_WIN_WELCOME);
+    vel_win_open(s, VEL_WIN_TERMINAL);
+    s->dirty = 1;
+    s->running = 1;
+
+    /* Paint and present the first full frame before announcing readiness so
+     * smoke tests that wait for the marker always see the desktop. */
+    vel_render(s);
+    present(s);
+    s->dirty = 0;
     {
         char msg[128];
         char num[16];
@@ -236,16 +295,6 @@ main(long argc, char **argv, char **envp)
         cheater_strcat(msg, " XRGB, /dev/fb0 + /dev/input0)\n");
         cheater_write(1, msg, cheater_strlen(msg));
     }
-
-    s->mouse_x = s->sw / 2;
-    s->mouse_y = s->sh / 2;
-    s->now_sec = vel_now_seconds();
-    s->last_minute = vel_minute_of(s->now_sec);
-
-    vel_win_open(s, VEL_WIN_WELCOME);
-    vel_win_open(s, VEL_WIN_TERMINAL);
-    s->dirty = 1;
-    s->running = 1;
 
     while (s->running) {
         /* Drain every queued PS/2 event before repainting: a burst of mouse

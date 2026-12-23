@@ -23,7 +23,8 @@ if [ ! -x "$BIN/csh-cheater" ]; then
     echo "Userspace binaries missing; building them."
     bash "$ROOT/scripts/build-userspace.sh" >/dev/null
 fi
-if [ ! -x "$BIN/velocityd" ] || [ ! -f "$ROOT/build/assets/wallpaper.cri" ]; then
+if [ ! -x "$BIN/velocityd" ] || [ ! -f "$ROOT/build/assets/icon-files-48.cri" ] ||
+   [ ! -f "$ROOT/build/assets/icon-pref-software-30.cri" ]; then
     echo "Velocity desktop or assets missing; building them."
     bash "$ROOT/scripts/build-desktop.sh" >/dev/null
 fi
@@ -43,37 +44,57 @@ echo
 echo "-- desktop assets --"
 if python3 - "$ROOT" <<'PY'
 import os, struct, sys
-assets = os.path.join(sys.argv[1], "build", "assets")
-expect_w = {
-    "wallpaper.cri": 1280,
-    "logo.cri": 420,
-    "logo-220.cri": 220,
-    "logo-86.cri": 86,
+root = sys.argv[1]
+assets = os.path.join(root, "build", "assets")
+expect = {
+    "logo.cri": (420, 0),
+    "logo-220.cri": (220, 0),
+    "logo-86.cri": (86, 0),
+    "icon-files-48.cri": (48, 48),
+    "icon-terminal-48.cri": (48, 48),
+    "icon-settings-48.cri": (48, 48),
+    "icon-terminal-64.cri": (64, 64),
+    "icon-folder-64.cri": (64, 64),
+    "icon-volume-64.cri": (64, 64),
+    "icon-menu-search-16.cri": (16, 16),
+    "icon-menu-volume-16.cri": (16, 16),
+    "icon-menu-wifi-16.cri": (16, 16),
+    "icon-folder-16.cri": (16, 16),
+    "icon-volume-16.cri": (16, 16),
+    "icon-pref-display-30.cri": (30, 30),
+    "icon-pref-locale-30.cri": (30, 30),
+    "icon-pref-software-30.cri": (30, 30),
 }
-dims = {}
-for name, ew in expect_w.items():
-    with open(os.path.join(assets, name), "rb") as f:
-        data = f.read()
+assert not os.path.exists(os.path.join(assets, "wallpaper.cri")), \
+    "stale wallpaper.cri is present (wallpapers are procedural)"
+found = sorted(n for n in os.listdir(assets) if n.endswith(".cri"))
+assert found == sorted(expect), f"asset set mismatch: {found}"
+for name, (ew, eh) in expect.items():
+    data = open(os.path.join(assets, name), "rb").read()
     assert data[:4] == b"CRI1", f"{name}: bad magic"
     w, h, reserved = struct.unpack_from("<III", data, 4)
-    assert w == ew and h > 0 and reserved == 0, f"{name}: header {w}x{h} res={reserved}"
-    assert len(data) == 16 + w * h * 4, f"{name}: size {len(data)} does not match {w}x{h}"
-    dims[name] = (w, h)
-assert dims["wallpaper.cri"] == (1280, 800), dims["wallpaper.cri"]
-# All logo variants come from the same cropped artwork.
+    assert w == ew and reserved == 0, f"{name}: header {w}x{h} res={reserved}"
+    if eh:
+        assert h == eh, f"{name}: expected {ew}x{eh}, got {w}x{h}"
+    else:
+        assert h > 0, f"{name}: zero height"
+    assert len(data) == 16 + w * h * 4, f"{name}: size {len(data)} mismatch"
+    pixels = struct.unpack_from("<%dI" % (w * h), data, 16)
+    if name.startswith("logo"):
+        alphas = {p >> 24 for p in pixels}
+        assert 0 in alphas and 255 in alphas, f"{name}: alpha channel not populated"
+    else:
+        visible = sum(1 for p in pixels if p >> 24)
+        assert visible > (w * h) // 20, f"{name}: rasterised icon is empty"
+dims = {n: (struct.unpack_from("<II", open(os.path.join(assets, n), "rb").read(), 4))
+        for n in ("logo.cri", "logo-220.cri", "logo-86.cri")}
 aspect = dims["logo.cri"][1] / dims["logo.cri"][0]
 for name in ("logo-220.cri", "logo-86.cri"):
     w, h = dims[name]
     assert abs(h / w - aspect) < 0.03, f"{name}: aspect {h/w:.3f} vs {aspect:.3f}"
-# The logo frames must carry alpha (not an opaque black rectangle).
-with open(os.path.join(assets, "logo.cri"), "rb") as f:
-    data = f.read()
-pixels = struct.unpack_from("<%dI" % ((len(data) - 16) // 4), data, 16)
-alphas = {p >> 24 for p in pixels}
-assert 0 in alphas and 255 in alphas, "logo alpha channel not populated"
 PY
 then
-    echo "[pass] CRI assets (wallpaper 1280x800, logos 420/220/86)"
+    echo "[pass] CRI assets (3 logos + 14 PureDarwin icons, no wallpaper.cri)"
 else
     echo "[fail] CRI assets"
     fail=1
@@ -179,15 +200,20 @@ entries = {}
 for i in range(count):
     path, offset, size, mode, typ = struct.unpack_from("<192sQQII", data, 512 + i * 256)
     entries[path.split(b"\0", 1)[0].decode()] = (offset, size, typ)
-for path in ("/usr/bin/velocityd",
-             "/usr/share/velocity/wallpaper.cri",
-             "/usr/share/velocity/logo.cri",
-             "/usr/share/velocity/logo-220.cri",
-             "/usr/share/velocity/logo-86.cri"):
-    assert path in entries and entries[path][2] == 1, f"{path} missing from archive"
-off, size, _ = entries["/usr/share/velocity/wallpaper.cri"]
-assert size == 4096016, size
-assert data[off:off + 4] == b"CRI1", "wallpaper extent is not a CRI file"
+assert "/usr/share/velocity/wallpaper.cri" not in entries, \
+    "wallpaper.cri must not be staged (procedural wallpapers)"
+icon_assets = ["logo.cri", "logo-220.cri", "logo-86.cri",
+               "icon-files-48.cri", "icon-terminal-48.cri", "icon-settings-48.cri",
+               "icon-terminal-64.cri", "icon-folder-64.cri", "icon-volume-64.cri",
+               "icon-menu-search-16.cri", "icon-menu-volume-16.cri", "icon-menu-wifi-16.cri",
+               "icon-folder-16.cri", "icon-volume-16.cri",
+               "icon-pref-display-30.cri", "icon-pref-locale-30.cri",
+               "icon-pref-software-30.cri"]
+for name in ["/usr/bin/velocityd"] + ["/usr/share/velocity/" + a for a in icon_assets]:
+    assert name in entries and entries[name][2] == 1, f"{name} missing from archive"
+for name in icon_assets:
+    off, size, _ = entries["/usr/share/velocity/" + name]
+    assert data[off:off + 4] == b"CRI1", f"{name} extent is not a CRI file"
 off, size, _ = entries["/usr/bin/velocityd"]
 assert data[off:off + 4] in (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf"), "velocityd extent is not Mach-O"
 PY
@@ -204,17 +230,36 @@ if bash "$ROOT/tools/velocity-preview/render.sh" >/dev/null 2>&1 &&
    python3 - "$ROOT/build/preview" <<'PY'
 import os, sys
 d = sys.argv[1]
-for name in ("start", "terminal", "files", "settings", "about", "welcome", "start_dock"):
+names = ("start", "terminal", "files", "settings", "settings_appearance",
+         "settings_wallpaper", "about", "welcome", "start_dock",
+         "wallpaper_lagoon", "wallpaper_dusk", "wallpaper_graphite")
+bodies = {}
+for name in names:
     data = open(os.path.join(d, name + ".ppm"), "rb").read()
     assert data.startswith(b"P6\n1280 800\n255\n"), f"{name}: wrong PPM header"
     body = data[len(b"P6\n1280 800\n255\n"):]
     assert len(body) == 1280 * 800 * 3, f"{name}: wrong PPM length"
     assert len(set(body[:30000])) > 8, f"{name}: image looks blank"
-# Interactive scenario checks: the terminal preview includes executed command
-# output, so it must differ visibly from the empty-terminal start screen.
-start = open(os.path.join(d, "start.ppm"), "rb").read()
-term = open(os.path.join(d, "terminal.ppm"), "rb").read()
-assert start != term, "terminal scenario rendered identically to start"
+    bodies[name] = body
+
+def px(name, x, y):
+    i = (y * 1280 + x) * 3
+    return tuple(bodies[name][i:i + 3])
+
+wps = [bodies["wallpaper_lagoon"], bodies["wallpaper_dusk"],
+       bodies["wallpaper_graphite"], bodies["welcome"]]
+assert len(set(wps)) == 4, "wallpaper presets are not distinct"
+assert bodies["start"] != bodies["terminal"], "terminal differs from start"
+assert bodies["start"] != bodies["start_dock"], "dock hover differs from start"
+assert bodies["settings"] != bodies["settings_appearance"], "settings pane differs"
+assert bodies["settings_wallpaper"] != bodies["settings"], "wallpaper pane differs"
+assert px("start", 900, 365) == (47, 49, 52), px("start", 900, 365)
+assert px("start", 602, 365) == (255, 95, 87), px("start", 602, 365)
+assert px("start", 300, 700) == (240, 181, 131), px("start", 300, 700)
+assert px("settings_wallpaper", 548, 275) == (242, 107, 29), \
+    px("settings_wallpaper", 548, 275)
+assert px("files", 270, 640) == (232, 230, 230), px("files", 270, 640)
+assert px("files", 282, 95) == (255, 95, 87), px("files", 282, 95)
 PY
 then
     echo "[pass] host preview renders all desktop scenarios"
