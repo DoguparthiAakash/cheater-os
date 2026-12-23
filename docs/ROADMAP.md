@@ -49,7 +49,9 @@ when its evidence is recorded in `docs/TEST_RESULTS.md`.
 - [~] `velocity-terminal` running `csh-cheater` — the built-in terminal is an
   in-process line command interpreter using real syscalls, not `csh-cheater`
   in a PTY
-- [x] Dock, top bar, desktop icons, live settings toggles
+- [x] PureDarwin-adapted interface: translucent menu bar, floating dock,
+  right-aligned desktop icons, live settings toggles and four procedural
+  wallpapers (Sunset/Lagoon/Dusk/Graphite)
 - [ ] Damage rectangles, double buffering, 60 fps validation on non-TCG
   hardware
 - [ ] Separate application processes and compositor client protocol

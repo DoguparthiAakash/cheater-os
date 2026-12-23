@@ -29,17 +29,18 @@ only after a command has actually been run. See `docs/PROGRESS.md`,
 | XNU 11215 (modern) build | **Blocked** — needs private KDK `TrustCache/API.h` / TXM |
 | XNU 8020 (Big Sur) kernel build | **Built** — `build/kernel/kernel.release`, Mach-O x86_64, 16 MB |
 | Branding assets | Implemented; canonical leaping-jaguar logo installed |
+| Desktop interface | **Adapted from PureDarwin** (`58a6c909`) inside the static single-process cgfx compositor; 3 logos + 14 PureDarwin/Trenta icons, 4 procedural wallpapers, menu bar, floating dock, Files, Settings, About, Welcome |
 | iig compatibility tool | Built from PureDarwin iig-tools |
 | `libfirehose_kernel.a` | Built from Apple libdispatch source |
 | Userspace / PID 1 / shell | Built as static Mach-O; running under Cheater in QEMU (boot 26; GUI smoke boot) |
 | UEFI bootloader | **Built** — `build/bootloader/BOOTX64.EFI` (PE32+ EFI) |
 | EFI system image | **Built** — `build/image/esp.img` (128 MB FAT16) |
-| Bootable UEFI ISO | **Built** — `build/image/cheater-os.iso` (49 MB, ISO 9660 + Joliet, El Torito EFI entry from a 28 MB FAT16 ESP image; EFI-only) |
-| ISO QEMU/OVMF boot | **PASS** — `make iso-smoke`: ISO booted from the optical drive to Velocity desktop in 29.7-30.7 s across two runs; all serial markers and a 1280x800 screendump (`build/logs/iso-smoke-desktop.png`) verified. VirtualBox is not installed on this host, so a VirtualBox run is unperformed |
+| Bootable UEFI ISO | **Built** — `build/image/cheater-os.iso` (46,989,312 bytes, ISO 9660 + Joliet, El Torito EFI entry from a 28 MB FAT16 ESP image; EFI-only) |
+| ISO QEMU/OVMF boot | **PASS** — `make iso-smoke`: ISO booted from the optical drive to the PureDarwin-adapted Velocity desktop in 34.7 s (latest run); all serial markers and a 1280x800 screendump (`build/logs/iso-smoke-desktop.png`) verified. VirtualBox is not installed on this host, so a VirtualBox run is unperformed |
 | QEMU boot | **PASS** — real XNU mounts a multi-file CheaterFS ramdisk via mockfs, runs `cheater-init` (PID 1), `velocityd` and `csh-cheater`; `uname`, `ls`, `cat /etc/cheater-release`, `cheaterfetch`, `echo`, `pwd`, `help`, `exit` verified |
 | Display + input driver | **Built in kernel** (patch 0019) — `/dev/fb0` 1280x800 32-bit XRGB framebuffer and `/dev/input0` polled PS/2 keyboard/mouse |
-| Cheater Graphics + Velocity | **PASS in QEMU** — `velocityd` compositor with Welcome, Terminal, Files, Settings and About windows; dock, top bar, desktop icons, dragging, minimize/maximize, live toggles |
-| QEMU GUI smoke test | **PASS** — `python3 scripts/gui-smoke.py`, 21 screenshots in `build/logs/gui-*.png`, serial log `build/logs/qemu-gui-serial.log` |
+| Cheater Graphics + Velocity | **PASS in QEMU** — `velocityd` compositor adapting PureDarwin's interface: translucent menu bar, floating dock, right-aligned desktop icons, procedural Sunset/Lagoon/Dusk/Graphite wallpapers, Welcome/Terminal/Files/Settings/About windows, dragging, minimize/maximize, live toggles and wallpaper picker |
+| QEMU GUI smoke test | **PASS** — `python3 scripts/gui-smoke.py`, 25 screenshots and 45 checks in `build/logs/gui-*.png`, serial log `build/logs/qemu-gui-serial.log` |
 | Host tests | **PASS** — `make test` (Mach-O binaries, CRI assets, patch 0019, shell built-ins, `cheaterfetch`, CheaterFS archive, desktop archive contents, host preview, ISO catalog verification) |
 
 See `build/logs/qemu-boot26.out`, `build/logs/qemu-gui-serial.log`,

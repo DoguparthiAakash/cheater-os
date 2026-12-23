@@ -61,10 +61,12 @@ The first-generation userspace is deliberately freestanding:
 - `userspace/cheaterfetch` — system information.
 - `graphics/renderer/cgfx` + `graphics/fonts/iso_font` — CPU-only 2D renderer
   and bitmap font used by the desktop.
-- `desktop/velocity` — `velocityd`, a single-process compositor providing the
-  top bar, dock, desktop icons, software cursor and Welcome, Terminal, Files,
-  Settings and About windows. Applications currently share this process; there
-  is no client protocol or shared-memory surface yet.
+- `desktop/velocity` — `velocityd`, a single-process compositor providing a
+  PureDarwin-adapted interface: translucent menu bar, floating dock,
+  right-aligned desktop icons, software cursor, procedural PureDarwin
+  wallpapers and Welcome, Terminal, Files, Settings and About windows.
+  Applications currently share this process; there is no client protocol or
+  shared-memory surface yet.
 
 Programs are static Mach-O x86_64 executables linked with `ld -static -e
 _start`. They do not use dyld, libSystem or Apple frameworks. This keeps the

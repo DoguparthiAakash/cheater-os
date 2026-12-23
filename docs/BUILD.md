@@ -40,7 +40,7 @@ Artifacts:
 | `build/kernel/kernel.release` | XNU Mach-O kernel |
 | `build/userspace/bin/` | `cheater-init`, `csh-cheater`, `cheaterfetch`, `velocityd` |
 | `build/graphics/` | `cgfx.o`, `iso_font.o` |
-| `build/assets/` | generated CRI1 assets (`wallpaper`, `logo`, `logo-220`, `logo-86`) |
+| `build/assets/` | 17 generated CRI1 assets (3 Cheater logos + 14 icons rasterised from PureDarwin/Trenta SVG sources; no wallpaper CRI) |
 | `build/rootfs/` | staged root filesystem (includes `/usr/bin/velocityd` and `/usr/share/velocity/*.cri`) |
 | `build/mockfs.img` | CheaterFS archive packed from the staged root (mockfs root, copied to the ESP as `ramdisk.img`) |
 | `build/rootfs.img` | raw HFS+ root image (built for the future HFS+ path; not booted yet) |
@@ -48,7 +48,7 @@ Artifacts:
 | `build/image/esp.img` | FAT ESP image for QEMU (128 MB) |
 | `build/image/iso-tree/` | staged ISO 9660 filesystem tree (ESP payload + `README.TXT`) |
 | `build/image/iso-esp.img` | 28 MB FAT16 ESP image embedded in the El Torito entry |
-| `build/image/cheater-os.iso` | bootable UEFI-only ISO 9660 + Joliet image (about 49 MB) |
+| `build/image/cheater-os.iso` | bootable UEFI-only ISO 9660 + Joliet image (about 47 MB) |
 
 ## Targets
 
@@ -222,9 +222,14 @@ make desktop    # CRI assets + build/userspace/bin/velocityd
 (`-target x86_64-apple-macos11 -nostdlib -ffreestanding ... -O2`) into
 `build/graphics/`. `scripts/build-desktop.sh` first rebuilds the graphics
 objects if any source/header is newer, runs `scripts/mkassets.py` to generate
-`build/assets/*.cri` from the branding sources, compiles the six Velocity
-modules and links them with `crt0.o`, `runtime.o`, `cgfx.o` and `iso_font.o`
-using `ld -arch x86_64 -platform_version macos 11.0 11.0 -static -e _start`.
+the 17 `build/assets/*.cri` files (3 logos from the branding PNG via `sips`;
+14 icons rasterised from `assets/puredarwin/icons/*.svg` by the host AppKit
+tool `build/tools/svg2png`, compiled from `scripts/svg2png.m`), compiles the
+six Velocity modules and links them with `crt0.o`, `runtime.o`, `cgfx.o` and
+`iso_font.o` using `ld -arch x86_64 -platform_version macos 11.0 11.0 -static
+-e _start`. The four desktop wallpapers are procedural and have no build
+artifact. Asset generation therefore needs macOS with Command Line Tools
+(clang/AppKit and `sips`).
 `make image` depends on `rootfs`, which depends on `userspace` and `desktop`,
 so the desktop and assets are packed into `build/mockfs.img` -> ESP
 `ramdisk.img` automatically.

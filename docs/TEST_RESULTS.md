@@ -706,3 +706,151 @@ claimed. The EFI-only ISO and the VirtualBox EFI setup (`--firmware efi`,
 documented in `docs/BOOT.md`; the QEMU/OVMF run above is the available
 verification of the El Torito image. VirtualBox's own GOP mode and firmware
 behaviour remain unverified until tested on a host with VirtualBox.
+
+## 2026-12-23 — PureDarwin-adapted Velocity desktop, procedural wallpapers, re-verified ISO
+
+Environment unchanged (macOS 15.8.3 x86_64, Apple clang 17, QEMU 11.1.4).
+This run replaces Velocity's original dark chrome with the PureDarwin-adapted
+interface (D-024 to D-027): 26 px translucent menu bar, floating 239x63 dock,
+right-aligned desktop icon column, 34 px unified title bars, pure-C
+procedural wallpapers (Sunset/Lagoon/Dusk/Graphite), Finder-style Files and a
+three-pane Settings window. Assets are now 17 CRI1 files (3 Cheater logos +
+14 icons rasterised from the vendored PureDarwin/Trenta SVGs, ~0.33 MB total);
+`wallpaper.cri` is retired. See `docs/DESKTOP.md` for layout and geometry.
+
+### Desktop build
+
+```sh
+bash scripts/build-desktop.sh
+```
+
+Result: **PASS**, zero compiler warnings or errors. `velocityd` is a 98,416
+byte static Mach-O x86_64 executable; `scripts/mkassets.py` generated all 17
+CRIs using `build/tools/svg2png` (AppKit) and `sips`.
+
+### Host tests
+
+```sh
+make test
+```
+
+Result: **PASS** (exit 0; `build/logs/test-final.log`, 14 `[pass]` lines).
+Checks now cover the exact 17-asset set and dimensions, alpha presence in the
+three logos, non-empty alpha coverage for all 14 icons, absence of
+`wallpaper.cri` both in `build/assets/` and in the packed root archive, the
+archive containing `/usr/bin/velocityd` and all 17 CRIs, and the host preview
+rendering all 12 scenarios (`start`, `terminal`, `files`, `settings`,
+`settings_appearance`, `settings_wallpaper`, `about`, `welcome`, `start_dock`,
+`wallpaper_lagoon`, `wallpaper_dusk`, `wallpaper_graphite`) with pixel and
+distinctness checks (four wallpapers distinct; focused Terminal title bar
+`(900,365)` = `(47,49,52)`; close light `(602,365)` = `(255,95,87)`; Sunset
+corner `(300,700)` = `(240,181,131)`; Lagoon swatch ring `(548,275)` =
+`(242,107,29)`; Files sidebar `(270,640)` = `(232,230,230)`; Files close
+`(282,95)` = `(255,95,87)`).
+
+### End-to-end QEMU GUI smoke test
+
+```sh
+python3 scripts/gui-smoke.py
+```
+
+Result: **PASS** — `GUI smoke test passed: 25 screenshots in build/logs/`
+(exit 0, boot + desktop ready in **35.4 s** under TCG). Full output:
+`build/logs/gui-smoke.log` (45 `[ok]` lines); screenshots
+`build/logs/gui-01-startup.png` through `gui-21-terminal-exit.png` (25 files);
+serial log `build/logs/qemu-gui-serial.log`. The test boots
+`build/image/esp.img` with a fresh copy of OVMF variables and drives real PS/2
+keyboard/mouse via the QEMU monitor.
+
+Verified checks (45 `[ok]` lines):
+
+1. Startup: focused Terminal title bar `(900,365)` = `(47,49,52)`, close light
+   `(602,365)` = `(255,95,87)`, inactive Welcome lights `(66,105)` =
+   `(201,198,194)`, Sunset wallpaper `(300,700)` = `(240,181,131)`, and the
+   translucent menu bar at `(640,10)` = `(241,215,200)`.
+2. Terminal: `help` repaints `(592,392)-(1240,690)`; then `ls /`,
+   `cat /etc/cheater-release`, `cheaterfetch`, `date`,
+   `echo hello velocity` and `boguscmd` all execute against real
+   syscalls/CheaterFS and change the window contents.
+3. Dock: hovering Files at `(553,762)` draws its tooltip; clicking opens the
+   focused Files window at `(260,78,760,600)` with close light `(282,95)` and
+   Finder-style sidebar (`(270,640)` = `(232,230,230)`); the grid shows the
+   real CheaterFS root (10 directories).
+4. Files: clicking sidebar System `(348,181)` lists `/etc` and updates both
+   grid and status bar; selecting `cheater-release` at `(619,226)` shows its
+   real byte size; the toolbar back chevron `(466,138)` returns to the root
+   listing pixel-identically in the grid/status regions.
+5. Window manager: dragging the Files title bar from `(650,95)` to
+   `(850,205)` moves the window to `(460,188)` (close light `(482,205)`) and
+   vacates the old spot.
+6. Yellow button `(626,365)` minimizes Terminal; the dock icon `(607,762)`
+   restores and focuses it.
+7. Green button `(650,365)` maximizes Terminal to `(8,30,1264,695)` (close
+   light `(30,47)`, title bar `(900,45)` and `(1240,45)` = `(47,49,53)`);
+   pressing green again restores the original bounds and focus.
+8. Welcome's `About Cheater OS` button `(336,459)` opens the focused About
+   window at `(360,168,560,420)` (close light `(382,185)`); its red button
+   closes it.
+9. Settings dock icon `(661,762)` opens the focused Settings window at
+   `(260,88,760,580)` (close light `(282,105)`, background `(980,640)` =
+   `(244,241,238)`). Dim picture row 0 `(600,464)` lowers the wallpaper
+   region average from **168.8 to 121.1**; 24-hour toggle row 2 `(600,556)`
+   changes the menu-bar clock region; Desktop icons toggle row 1 `(600,510)`
+   removes the right-hand icon column, leaves the menu-bar branding hash
+   unchanged, and restores the icons pixel-exactly when toggled back.
+10. Home tile `Desktop` `(548,371)` opens the Desktop & Wallpaper pane;
+    selecting the Lagoon swatch `(548,310)` puts the orange ring at
+    `(548,275)` = `(242,107,29)` and repaints the desktop wallpaper; the
+    back chevron `(356,141)` returns to the home banner.
+11. Desktop `Cheater OS` icon `(1240,288)` opens About (`(382,185)` red) and
+    its close button closes it. Hovering dock About `(726,762)` draws the
+    tooltip and clicking opens About (`(382,185)` red).
+12. Dock Terminal `(607,762)`, then `clear`, then `exit` closes Terminal;
+    focus returns to the About window (`(382,185)` red; Terminal title pixel
+    no longer dark). Serial log has no `Kernel panic`, `panic(cpu`,
+    exception-delivery failure, or `velocityd` error.
+
+A first run of the updated smoke test stopped at check 8 because its
+assertion still sampled the About close light at the pre-final `(382,175)`;
+About's actual default bounds are `(360,168,560,420)` so the light is at
+`(382,185)`. The script was corrected and the full 45-check run above passed.
+
+### ISO rebuild and optical-boot smoke test
+
+```sh
+make rootfs image iso
+python3 scripts/iso-smoke.py
+```
+
+Result: **PASS** (both commands exit 0). With the 4 MB `wallpaper.cri`
+removed, the ISO shrank from 50,966,528 bytes to **46,989,312 bytes**
+(22,944 x 2048-byte blocks). The El Torito validation entry sits at LBA 30
+(platform `0xEF`, checksum valid), the initial/default entry is bootable
+no-emulation with sector count 57,344 (28 MB FAT16 image, label `CHEATER`) at
+**LoadRBA 8608**; `scripts/mkiso.py --verify` passed.
+
+```
+Booting build/image/cheater-os.iso from optical drive...
+  [ok] ISO booted to Velocity desktop in 34.7s
+  [ok] serial marker: BSD root: md0
+  [ok] serial marker: cheaterfb: /dev/fb0 1280x800 stride 5120 depth 32
+  [ok] serial marker: cheaterinput: /dev/input0 PS/2 ready
+  [ok] serial marker: cheater-init: starting /usr/bin/velocityd
+  [ok] serial marker: velocityd: Velocity desktop ready (1280x800 XRGB
+  [ok] serial marker: cheater-init: starting /bin/csh-cheater
+  [ok] serial: no kernel panic / velocityd error
+  [ok] framebuffer 1280x800 screendump -> build/logs/iso-smoke-desktop.png
+ISO smoke test passed.
+```
+
+Logs: `build/logs/iso-smoke.log`, `build/logs/qemu-iso-serial.log`,
+`build/logs/iso-smoke-desktop.png`. The ISO screendump shows the new
+PureDarwin-adapted desktop (menu bar, Welcome window, focused Terminal below
+the icon column, three desktop icons, floating dock) from the optical medium.
+
+### VirtualBox status
+
+**Unchanged: not run — VirtualBox is not installed on this host.** All boot
+evidence above is QEMU/OVMF (`esp.img` and the EFI-only ISO). The documented
+VirtualBox EFI setup remains unverified; see `docs/KNOWN_ISSUES.md` #36 and
+`docs/BOOT.md`.

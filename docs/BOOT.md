@@ -93,8 +93,8 @@ with `QEMU_CPU`.
 
 ## Optical ISO (VirtualBox and QEMU)
 
-`make iso` builds `build/image/cheater-os.iso` (49 MB, 24,886 x 2048-byte
-sectors in the verified build) from the staged ESP payload:
+`make iso` builds `build/image/cheater-os.iso` (46,989,312 bytes, 22,944 x
+2048-byte sectors in the latest verified build) from the staged ESP payload:
 
 ```
 cheater-os.iso (ISO 9660 primary + Joliet)
@@ -181,10 +181,12 @@ It copies a pristine `edk2-i386-vars.fd` to `/tmp/cheater-iso-vars.fd`, boots
 with `-machine q35 -m 2048 -smp 1 -cpu Haswell`, `-cdrom
 build/image/cheater-os.iso -boot d`, `-net none`, a file serial log and a QEMU
 monitor socket, waits for the Velocity ready marker, then requests a 1280x800
-screendump. Result on 2026-12-20: **PASS**, ISO booted to the Velocity desktop
-in **29.7-30.7 s** across two runs under TCG, all serial markers present, and
-`build/logs/iso-smoke-desktop.png` shows the Welcome and focused Terminal
-windows over the wallpaper. Manual equivalent:
+screendump. Result on 2026-12-23: **PASS**, ISO booted to the PureDarwin-adapted Velocity
+desktop in **34.7 s** under TCG, all serial markers present, and
+`build/logs/iso-smoke-desktop.png` shows the translucent menu bar, Welcome
+window, focused Terminal below the icon column, desktop icons and floating
+dock over the procedural Sunset wallpaper. (The earlier 2026-12-20 run took
+29.7-30.7 s on the pre-PureDarwin desktop.) Manual equivalent:
 
 ```sh
 cp /usr/local/share/qemu/edk2-i386-vars.fd /tmp/ovmf-iso-vars.fd
@@ -212,7 +214,7 @@ longer tries the DVD, in which case OVMF falls through to PXE/network boot.
 | PID 1 | `load_init_program: attempting to load /sbin/launchd`, `cheater-init: PID 1` |
 | Shell | `Cheater Shell 0.1.0` banner and `cheater:/$` prompt; `uname`, `ls`, `cat`, `cheaterfetch` produce real output |
 | Framebuffer/input | `cheaterfb: /dev/fb0 1280x800 stride 5120 depth 32`, `cheaterinput: /dev/input0 PS/2 ready` |
-| Velocity desktop | `velocityd: Velocity desktop ready (1280x800 XRGB, /dev/fb0 + /dev/input0)`; `build/logs/gui-*.png` screenshots; full GUI smoke 21/21 checks pass |
+| Velocity desktop | `velocityd: Velocity desktop ready (1280x800 XRGB, /dev/fb0 + /dev/input0)`; `build/logs/gui-*.png` screenshots; full GUI smoke passes 45 checks across 25 screenshots |
 | Optical ISO | `build/image/cheater-os.iso` boots via `-cdrom` to the same serial markers and desktop screendump (`build/logs/iso-smoke-desktop.png`); VirtualBox run unperformed (not installed) |
 
 Each row is true only because the corresponding serial output was captured in

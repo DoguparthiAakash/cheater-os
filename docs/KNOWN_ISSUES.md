@@ -97,11 +97,12 @@ This file lists real, current limitations. It is not a wish list.
     present (roughly 12-20 fps during input repaints), and the first frame
     about 0.56 s while TCG warms up. That does not meet the 60 fps design
     target and has not been measured on native hardware or with a GPU.
-26. **CRI1 assets are uncompressed and font coverage is limited.** The 4 MB
-    wallpaper and logos are generated as raw `CRI1` pixels loaded entirely in
-    memory. Text uses only the bundled 8x16 bitmap font at integer scales
-    with no anti-aliasing; the Inter and JetBrains Mono assets are not used by
-    cgfx yet.
+26. **CRI1 assets are uncompressed and font coverage is limited.** The 17
+    CRI1 assets (3 logos + 14 icons, ~0.33 MB total; wallpapers are procedural
+    and cached in memory) are raw pixels loaded entirely in memory. Text uses
+    only the bundled 8x16 bitmap font at integer scales with no anti-aliasing;
+    the Inter and JetBrains Mono assets are not used by cgfx yet. Generating
+    the icon CRIs needs macOS AppKit (`scripts/svg2png.m`).
 27. **Input is polled PS/2 only (patch 0019 built-in driver, not a kext).**
     The i8042 path is single-CPU polling with 3-byte mouse packets and 9-bit
     relative deltas. Packets with overflow flags drop motion; there is no
@@ -155,3 +156,33 @@ This file lists real, current limitations. It is not a wish list.
     optical attachment and boot order have not been executed. VirtualBox's
     GOP framebuffer mode is also unmeasured; `velocityd` accepts 32-bit XRGB
     modes up to 1280x800, but only 1280x800 under QEMU/OVMF is verified.
+
+## PureDarwin desktop adaptation
+
+37. **Velocity adapts PureDarwin's desktop; it does not run PureDarwin's
+    apps.** PureDarwin's `src/Userspace` desktop requires AppKit,
+    CoreFoundation, CoreGraphics, QuartzCore, WindowServer, Wayland/Mesa and
+    dynamic libs that Cheater OS does not have. Only the layout, constants,
+    gradients and selected icons were reimplemented in C inside the static
+    `velocityd`. PureDarwin's desktop reference is pinned at
+    `58a6c90981a9ace630ec60970a965a95d08080dc`; its licence/notice files are
+    in `assets/puredarwin/`. The Trenta-derived icon SVGs and their rasterised
+    CRI forms are CC BY-SA 4.0 (see `THIRD_PARTY_NOTICES`).
+38. **Menu bar, status glyphs and Settings search are decorative.** The
+    `Velocity`/app titles, search, battery, Wi-Fi and volume glyphs and the
+    `Search settings` field draw only; there are no menus, Spotlight search,
+    network/battery services or actual volume control. Settings state
+    (including the wallpaper preset) is per-boot and not persisted.
+39. **Files and Settings have fixed small-screen capacities.** Files shows
+    at most `cols * rows` entries (20 at the default 760x600: 5 columns x 4
+    rows) with no scrolling, and its sidebar is a fixed list of five
+    CheaterFS paths. Labels truncate with `..` when wider than a cell. The
+    Settings swatch picker offers four bundled procedural pictures (Sunset,
+    Lagoon, Dusk, Graphite); there is no custom wallpaper import.
+40. **Layout geometry is tuned for 1280x800.** The tuned defaults (Welcome
+    `(44,88,520,400)`, Terminal `(580,348,672,372)` below the desktop-icon
+    column, Files `(260,78,760,600)`, Settings `(260,88,760,580)`, About
+    `(360,168,560,420)`, dock `239x63` at `(520,731)`, first icon column at
+    `x=1170`) assume the QEMU/OVMF 1280x800 framebuffer. Window bounds are
+    clamped for other modes, but icon rows, Files capacity and the Terminal
+    row count have only been exercised at 1280x800.

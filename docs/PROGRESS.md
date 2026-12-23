@@ -18,8 +18,8 @@ Last updated: 2026-12-20.
   `cheaterfetch` and `velocityd`.
 - **UEFI loader built** (`BOOTX64.EFI`, PE32+ EFI application) and 128 MB ESP
   image assembled, including a local `ramdisk.img` loaded by xnu-loader.
-- **Bootable UEFI-only ISO** (`build/image/cheater-os.iso`, 50,966,528 bytes,
-  24,886 x 2048 sectors): ISO 9660 + Joliet tree plus an El Torito platform
+- **Bootable UEFI-only ISO** (`build/image/cheater-os.iso`, 46,989,312 bytes,
+  22,944 x 2048 sectors): ISO 9660 + Joliet tree plus an El Torito platform
   `0xEF` validation entry and bootable no-emulation initial entry pointing at
   a 28 MB FAT16 ESP image (`build/image/iso-esp.img`) that contains
   `EFI/BOOT/BOOTX64.EFI`, `EFI/BOOT/kernel`, `EFI/BOOT/boot-args.txt` and
@@ -61,23 +61,34 @@ Last updated: 2026-12-20.
   desktop bring-up (exact div255 blend, row-span fills, single-pass shadows);
   warm full-frame repaint measured about 42-69 ms render + 9-16 ms present
   under QEMU TCG after a ~0.56 s first frame.
-- **Velocity desktop (`desktop/velocity/`, `velocityd`, 79 KB static Mach-O)**:
-  wallpaper, top bar with clock/date, three desktop icons, four-slot dock with
-  hover tooltips, software cursor, and Welcome, Terminal, Files, Settings and
-  About windows with focus, drag, minimize/restore, maximize/restore and close.
-  Terminal executes real syscall-backed commands (`help`, `echo`, `pwd`, `ls`,
-  `cat`, `date`, `whoami`, `uname`, `cheaterfetch`, `clear`, `open ...`,
-  `about`, `files`, `settings`, `terminal`, `welcome`, `exit`). Files reads
-  the live CheaterFS root. Settings toggles dim wallpaper, desktop icons and
-  12/24-hour clock live.
+- **Velocity desktop adapted from PureDarwin (`desktop/velocity/`, `velocityd`,
+  96 KB static Mach-O)**: PureDarwin's desktop interface (layout, constants,
+  gradients and selected icons from commit `58a6c90981a9ace630ec60970a965a95d08080dc`)
+  reimplemented in one static cgfx process (D-024 to D-027). Translucent 26 px
+  menu bar with orange Cheater logo, app title, 24-hour clock and status
+  glyphs; floating 239x63 dock with hover lift and tooltips; right-aligned
+  desktop icon column; 34 px unified title bars; four procedural PureDarwin
+  wallpapers (Sunset, Lagoon, Dusk, Graphite) cached in memory; Welcome,
+  Terminal, Finder-style Files, three-pane Settings (Appearance, Desktop &
+  Wallpaper picker, About) and About windows. Assets are 17 CRI1 files (3
+  logos + 14 icons rasterised at build time from Trenta/PureDarwin SVGs by
+  the host AppKit tool `scripts/svg2png.m`), ~0.33 MB total; `wallpaper.cri`
+  is retired. Terminal executes real syscall-backed commands (`help`, `echo`,
+  `pwd`, `ls`, `cat`, `date`, `whoami`, `uname`, `cheaterfetch`, `clear`,
+  `open ...`, `about`, `files`, `settings`, `terminal`, `welcome`, `exit`).
+  Files reads the live CheaterFS root (real VFS; grid capped at 20 entries).
+  Settings toggles dim picture, desktop icons and 12/24-hour clock live and
+  selects the four wallpapers; state is per-boot. Menu-bar titles/status icons
+  and the Settings search field are visual only.
 - **GUI smoke test passes** (`python3 scripts/gui-smoke.py`): boots the real
   ESP in QEMU/OVMF, drives PS/2 keyboard/mouse through the QEMU monitor and
-  verifies framebuffer pixels across 21 screenshots (`build/logs/gui-01-*.png`
-  .. `gui-21-*.png`) plus the serial log. See `docs/TEST_RESULTS.md`.
+  verifies 45 pixel/region checks across 25 screenshots (`build/logs/gui-01-*.png`
+  .. `gui-21-*.png`) plus the serial log; passed in 35.4 s under TCG. See
+  `docs/TEST_RESULTS.md`.
 - **ISO optical boot passes in QEMU/OVMF** (`make iso-smoke` /
   `python3 scripts/iso-smoke.py`): boots `build/image/cheater-os.iso` with
   `-cdrom` and a pristine OVMF variable-store copy to the Velocity desktop in
-  29.7-30.7 s under TCG, checks all serial markers and saves the 1280x800
+  34.7 s under TCG, checks all serial markers and saves the 1280x800
   framebuffer capture `build/logs/iso-smoke-desktop.png` (serial:
   `build/logs/qemu-iso-serial.log`, output: `build/logs/iso-smoke.log`).
   VirtualBox is not installed on this host, so the documented VirtualBox
@@ -88,9 +99,10 @@ Last updated: 2026-12-20.
   `ioctl` zeroed a live pointer and crashed the desktop during bring-up).
 - **Host tests pass** (`make test`): binary format including `velocityd`, CRI
   asset headers/sizes, patch 0019 applied, shell built-ins, host file access,
-  `cheaterfetch`, CheaterFS archive format, archive contents with Velocity,
-  the host-side layout preview in `tools/velocity-preview/`, and (when the ISO
-  exists) `scripts/mkiso.py --verify build/image/cheater-os.iso`.
+  `cheaterfetch`, CheaterFS archive format, the 17-asset set (3 logos + 14
+  PureDarwin/Trenta icons, no `wallpaper.cri`), archive contents with Velocity,
+  the 12 host-side layout/preview scenarios in `tools/velocity-preview/`, and
+  (when the ISO exists) `scripts/mkiso.py --verify build/image/cheater-os.iso`.
 - Raw HFS+ root image still built (`build/rootfs.img`, 64 MB) for the future
   HFS+ root path; it is not what the current ESP boots.
 - Branding: canonical leaping-jaguar logo, wordmark, boot logo, system icon,
@@ -142,12 +154,12 @@ Last updated: 2026-12-20.
 | HFS+ root image | `build/rootfs.img` | Built, not yet mountable by this kernel |
 | Loader | `build/bootloader/BOOTX64.EFI` | Built, PE32+ EFI |
 | ESP image | `build/image/esp.img` | Built, boots to Velocity desktop + Cheater shell under OVMF |
-| Bootable UEFI ISO | `build/image/cheater-os.iso` | Built (49 MB, EFI-only), boots to Velocity desktop under QEMU/OVMF from `-cdrom`; VirtualBox run not performed |
+| Bootable UEFI ISO | `build/image/cheater-os.iso` | Built (46,989,312 bytes, EFI-only), boots to Velocity desktop under QEMU/OVMF from `-cdrom`; VirtualBox run not performed |
 | El Torito ESP image | `build/image/iso-esp.img` | 28 MB FAT16 embedded in the ISO catalog entry |
 | ISO boot session | `build/logs/qemu-iso-serial.log`, `build/logs/iso-smoke-desktop.png` | XNU -> mockfs -> `/dev/fb0` + `/dev/input0` -> `velocityd` desktop from the ISO; `make iso-smoke` passes |
 | Serial shell boot log | `build/logs/qemu-boot26.out` | XNU -> mockfs -> PID 1 -> shell session |
 | GUI boot session | `build/logs/qemu-gui-serial.log` | XNU -> mockfs -> `/dev/fb0` + `/dev/input0` -> `velocityd` ready |
-| GUI screenshots | `build/logs/gui-01-*.png` .. `gui-21-*.png` | 21 real framebuffer captures from the passing smoke test |
+| GUI screenshots | `build/logs/gui-01-*.png` .. `gui-21-*.png` | 25 real framebuffer captures from the passing smoke test |
 | GUI smoke log | `build/logs/gui-smoke.log` | Script output from the passing run |
 | Host test log | `build/logs/test9.log` | All host tests passed (pre-desktop run; newer run also passed with desktop checks) |
 | Earlier milestone logs | `build/logs/qemu-boot*.out` | Boot history including panics and fixes |

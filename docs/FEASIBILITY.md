@@ -142,7 +142,8 @@ for the first releases. The project documents its actual security posture in
 - A real ACPI platform expert, loadable kexts (corecrypto, pthread, storage,
   HFS+) and SMP remain future work and are honestly listed as such.
 - Graphics and desktop are implemented in userspace: kernel `/dev/fb0` and
-  `/dev/input0`, cgfx software renderer, and the Velocity compositor; the QEMU
-  GUI smoke test passes 21 screenshots (`build/logs/gui-*.png`).
+  `/dev/input0`, cgfx software renderer, and the Velocity compositor with a
+  PureDarwin-adapted interface and procedural wallpapers; the QEMU GUI smoke
+  test passes 25 screenshots and 45 checks (`build/logs/gui-*.png`).
 - Host tests pass (`make test`), including CRI assets, patch 0019, the
   CheaterFS archive-format test, desktop archive contents and host preview.
