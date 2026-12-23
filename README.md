@@ -42,6 +42,11 @@ only after a command has actually been run. See `docs/PROGRESS.md`,
 | Cheater Graphics + Velocity | **PASS in QEMU** — `velocityd` compositor adapting PureDarwin's interface: translucent menu bar, floating dock, right-aligned desktop icons, procedural Sunset/Lagoon/Dusk/Graphite wallpapers, Welcome/Terminal/Files/Settings/About windows, dragging, minimize/maximize, live toggles and wallpaper picker |
 | QEMU GUI smoke test | **PASS** — `python3 scripts/gui-smoke.py`, 25 screenshots and 45 checks in `build/logs/gui-*.png`, serial log `build/logs/qemu-gui-serial.log` |
 | Host tests | **PASS** — `make test` (Mach-O binaries, CRI assets, patch 0019, shell built-ins, `cheaterfetch`, CheaterFS archive, desktop archive contents, host preview, ISO catalog verification) |
+| Release bundle | **Staged, upload blocked** — `make release` produces checksum-verified `dist/` assets; `make release-upload` needs `GH_TOKEN`/`GITHUB_TOKEN` (none on this host, so nothing published yet) |
+
+To package the current build for a GitHub Release, run `make release`; with a
+token that has `Contents: Read and write`, `GH_TOKEN=... make release-upload`
+pushes `master` if needed and creates/uploads the release assets.
 
 See `build/logs/qemu-boot26.out`, `build/logs/qemu-gui-serial.log`,
 `build/logs/gui-*.png`, `build/logs/qemu-iso-serial.log`,

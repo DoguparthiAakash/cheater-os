@@ -23,7 +23,8 @@ XNU_MAKE_ENV = \
 	PYTHON=$(PYTHON)
 
 .PHONY: all doctor fetch toolchain configure kernel bootloader userspace \
-        rootfs drivers graphics desktop image iso iso-smoke run debug test clean distclean help
+        rootfs drivers graphics desktop image iso iso-smoke run debug test clean distclean \
+        release release-upload help
 
 all: doctor fetch toolchain configure kernel
 
@@ -46,6 +47,8 @@ help:
 	@echo "  run         boot the QEMU/OVMF image (needs QEMU)"
 	@echo "  debug       boot QEMU with a GDB stub"
 	@echo "  test        run host-side tests"
+	@echo "  release     package the ISO and disk images under dist/ for a GitHub Release"
+	@echo "  release-upload  publish dist/ as a GitHub Release (needs GH_TOKEN)"
 	@echo "  clean       remove generated objects and images"
 	@echo "  distclean   remove generated objects, images and upstream checkouts"
 
@@ -124,6 +127,12 @@ debug: image
 
 test:
 	@bash scripts/test.sh
+
+release: iso
+	@$(PYTHON) scripts/package-release.py --root $(ROOT) --force
+
+release-upload:
+	@$(PYTHON) scripts/github-release.py --root $(ROOT)
 
 clean:
 	@rm -rf $(BUILD)/kernel $(BUILD)/rootfs $(BUILD)/image $(BUILD)/userspace

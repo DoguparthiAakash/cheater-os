@@ -854,3 +854,62 @@ the icon column, three desktop icons, floating dock) from the optical medium.
 evidence above is QEMU/OVMF (`esp.img` and the EFI-only ISO). The documented
 VirtualBox EFI setup remains unverified; see `docs/KNOWN_ISSUES.md` #36 and
 `docs/BOOT.md`.
+
+
+## 2026-12-23 — Release bundle packaging (upload blocked by missing GitHub token)
+
+```sh
+python3 scripts/package-release.py --force
+(cd dist && shasum -a 256 -c SHA256SUMS.txt)
+python3 scripts/github-release.py --dry-run
+```
+
+Result: **PASS** for local packaging and checksum verification;
+**BLOCKED** for GitHub upload because no token/credentials exist on the host.
+
+`dist/` contains 11 files, 75,662,256 bytes total:
+
+| File | Bytes |
+|---|---:|
+| `cheater-os-0.1.0-x86_64.iso` | 46,989,312 |
+| `cheater-os-0.1.0-x86_64-kernel` | 16,896,200 |
+| `cheater-os-0.1.0-x86_64-esp.img.zip` | 5,589,686 |
+| `cheater-os-0.1.0-x86_64-iso-esp.img.zip` | 5,471,046 |
+| `cheater-os-0.1.0-x86_64-rootfs.img.zip` | 168,355 |
+| `cheater-os-0.1.0-x86_64-mockfs.img` | 527,872 |
+| `LICENSE` | 11,358 |
+| `THIRD_PARTY_NOTICES` | 3,657 |
+| `RELEASE_NOTES.md` | 3,430 |
+| `SHA256SUMS.txt` | 848 |
+| `release-manifest.json` | 492 |
+
+`shasum -a 256 -c SHA256SUMS.txt` reported `OK` for every checksummed file.
+In the recorded run the release manifest recorded tag `v0.1.0` and source
+commit `8d2f6bfba4a72287f91a7428a3759814c7af94bf`; repackaging after a commit
+updates that field to the then-current HEAD. `scripts/github-release.py
+--dry-run` printed the planned tag/repo/11 uploads and exited 0. `make test`
+also passed after the release tooling and docs were added
+(`build/logs/test-release.log`).
+
+Upload attempt: `python3 scripts/github-release.py` exits 2 with
+`error: no GitHub token...` because `GH_TOKEN`/`GITHUB_TOKEN` are unset and
+`gh` is not installed. `GIT_TERMINAL_PROMPT=0 git push origin master` still
+fails with `fatal: could not read Username for 'https://github.com': terminal
+prompts disabled`; `git credential-osxkeychain get` returns no entry and
+`security find-internet-password -s github.com` finds no keychain item.
+`GET /repos/DoguparthiAakash/cheater-os/releases` returns an empty list, so
+no release exists on GitHub yet. No upload was attempted without credentials.
+
+## SF font / Apple app image request — not implemented (blocked / refused)
+
+- **San Francisco default font:** not added. `/System/Library/Fonts/SFNS.ttf`
+  (8.3 MB) is a proprietary Apple font; copying it or rendering its glyphs
+  into the public ISO/release would breach Apple's licence and the project's
+  no-proprietary-Apple-content rule. The desktop remains on the bundled 8x16
+  bitmap font; the bundled OFL fonts are `assets/fonts/Inter.ttf` and
+  `assets/fonts/JetBrainsMono.ttf`.
+- **Official Apple app image download/use:** not implemented. The OS has no
+  network driver, writable root, dyld/libSystem, ObjC/AppKit frameworks,
+  HFS+/APFS or DMG support, so Apple app bundles cannot run; downloading
+  official Apple apps would also violate Apple's licensing. No code was
+  changed for this request.

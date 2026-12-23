@@ -476,3 +476,57 @@ marker always captures a painted desktop. Files is capped at
 Settings has three panes (Home/Appearance/Desktop & Wallpaper), a visual-only
 search box and per-boot state. These limits are recorded in
 `docs/KNOWN_ISSUES.md`.
+
+
+## D-028 — Token-gated GitHub Release bundle for ISO and disk images
+
+**Decision:** Add `scripts/package-release.py` (also `make release`) to stage
+the built media into `dist/` as versioned release assets: the EFI-only ISO,
+zip-compressed `esp.img`, `iso-esp.img` and `rootfs.img`, the raw
+`mockfs.img` CheaterFS archive, the XNU `kernel.release`, licences, release
+notes, `SHA256SUMS.txt` and `release-manifest.json`. Add
+`scripts/github-release.py` (`make release-upload`) to verify checksums and
+publish the bundle via the GitHub Releases API using `GH_TOKEN` or
+`GITHUB_TOKEN`; it can fast-forward `origin/master` first with `--push`, and
+`--dry-run` validates the bundle/plan without a token or network write.
+
+**Why:** The build host has no GitHub credentials (`gh` CLI absent, keychain
+has no github.com item, `git push` fails with `could not read Username`), so
+a local release bundle is the furthest verifiable step here. Keeping upload
+behind an explicit token allows the user to publish without editing sources
+or committing generated binaries.
+
+**Consequence:** `dist/` is git-ignored and was generated and verified with
+`shasum -a 256 -c SHA256SUMS.txt` (75,662,256 bytes across 11 files in the
+current 0.1.0 bundle). The actual GitHub release has **not** been created and
+`master` has not been pushed beyond the prior remote HEAD because no token
+is available; `scripts/github-release.py --dry-run` passes. Large raw disk
+images are shipped as `.zip` files to keep the release compact.
+
+## D-029 — No redistribution of Apple's San Francisco font or official Apple apps
+
+**Decision:** Do not copy `/System/Library/Fonts/SFNS*.ttf`, Apple app
+bundles, `.dmg` images or other proprietary Apple software into the
+repository, the ISO or a release asset. Keep the bundled 8x16 bitmap font as
+the current default. Do not implement an "Apple app image" downloader for
+official Apple applications in this generation.
+
+**Why:** Apple's San Francisco fonts are licensed only for Apple-platform
+development/design and are not redistributable; publishing SF glyph bitmaps
+inside the public Cheater OS ISO would violate that licence and the project's
+"no proprietary Apple software/artwork" rule. Official Apple apps are
+dynamically linked against macOS frameworks (AppKit, Foundation,
+CoreGraphics, QuartzCore and others), require dyld/ObjC/libSystem, HFS+/APFS
+and signed code, and Cheater OS currently has none of those; the guest also
+has no network driver or writable filesystem. Even if technically possible,
+downloading and using Apple's apps outside Apple-licensed hardware/OS terms
+would not be permissible. The open-licensed Inter and JetBrains Mono fonts
+already vendored under `assets/fonts/` (OFL-1.1) are the legal options if a
+vector UI font becomes default later, and any future app-image format must be
+a Cheater-native package of static Mach-O programs.
+
+**Consequence:** The desktop remains on the 8x16 bitmap font and its
+PureDarwin layout, and there is no App Store/Apple app download path.
+Requests to add SF or official Apple apps require the user to supply
+licence-compatible alternatives (e.g. Inter default) or a private,
+non-redistributed build; they are not part of the public release bundle.

@@ -48,6 +48,7 @@ Artifacts:
 | `build/image/esp.img` | FAT ESP image for QEMU (128 MB) |
 | `build/image/iso-tree/` | staged ISO 9660 filesystem tree (ESP payload + `README.TXT`) |
 | `build/image/iso-esp.img` | 28 MB FAT16 ESP image embedded in the El Torito entry |
+| `dist/` | GitHub-release bundle from `make release`: versioned ISO, compressed ESP/rootfs images, mockfs archive, kernel, licences, notes, `SHA256SUMS.txt` and `release-manifest.json` |
 | `build/image/cheater-os.iso` | bootable UEFI-only ISO 9660 + Joliet image (about 47 MB) |
 
 ## Targets
@@ -71,6 +72,8 @@ Artifacts:
 | `run` | Boot the image in QEMU |
 | `debug` | Boot with a GDB stub |
 | `test` | Host-side tests |
+| `release` | Build the ISO if needed and package versioned release assets into `dist/` |
+| `release-upload` | Upload `dist/` as a GitHub Release using `GH_TOKEN`/`GITHUB_TOKEN` |
 | `clean` | Remove generated artifacts |
 | `distclean` | Also remove the shadow SDK and local toolchain |
 
@@ -339,3 +342,30 @@ overrides it. The validated serial boot log is `build/logs/qemu-boot26.out`;
 the validated graphical boot is `build/logs/qemu-gui-serial.log` with
 screenshots `build/logs/gui-01-startup.png` through
 `gui-21-terminal-exit.png`, produced by `python3 scripts/gui-smoke.py`.
+
+
+## Release packaging and publishing
+
+```sh
+make release                      # post-processes build/ outputs into dist/
+GH_TOKEN=... make release-upload  # pushes master if needed, creates/updates the release, uploads assets
+```
+
+`scripts/package-release.py` copies `build/image/cheater-os.iso`,
+`build/mockfs.img` and `build/kernel/kernel.release` into `dist/` under
+`cheater-os-<version>-<arch>` names, compresses the raw `esp.img`,
+`iso-esp.img` and `rootfs.img` images as `.zip` files, adds `LICENSE`,
+`THIRD_PARTY_NOTICES`, `RELEASE_NOTES.md`, `SHA256SUMS.txt` and
+`release-manifest.json`, and checks that every source artifact exists and is
+non-empty. It writes only inside `dist/` (ignored by git) and never uploads.
+
+`scripts/github-release.py` verifies every checksum, requires a token in
+`GH_TOKEN` or `GITHUB_TOKEN` with `Contents: Read and write`, optionally
+pushes `HEAD` to `origin/master` with `--push` (fast-forward only), creates or
+updates the release for the manifest tag (`v0.1.0` currently), and uploads
+every file in `dist/`. `--dry-run` validates the bundle and prints the plan
+without a token or network writes. The token is passed to git through an
+ephemeral `http.extraHeader` and is never written to `.git/config`, the
+bundle or the shell history by the script. Without a token the upload stops
+before any network write; `--dry-run` and checksum verification still work
+offline.

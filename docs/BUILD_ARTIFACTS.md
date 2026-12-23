@@ -71,6 +71,25 @@ firmware security settings may affect installed operating systems; a VM is
 safer. Hardware compatibility, graphics on real devices, and XNU boot
 completion are not certified.
 
+## GitHub Releases (token required)
+
+`make release` builds `dist/` from the current `build/` outputs with
+versioned filenames: the EFI-only ISO, `.zip` files for the ESP/ISO-ESP/HFS+
+raw images, the CheaterFS mockfs archive, the XNU kernel, licences, release
+notes, `SHA256SUMS.txt` and `release-manifest.json`. Verify checksums with
+`(cd dist && shasum -a 256 -c SHA256SUMS.txt)`.
+
+Publishing uses the GitHub Releases API and needs `GH_TOKEN` (or
+`GITHUB_TOKEN`) with `Contents: Read and write`:
+
+```sh
+GH_TOKEN=... python3 scripts/github-release.py --push
+```
+
+`--dry-run` checks the bundle and prints the upload plan without a token.
+The release is not published by this host because no GitHub credentials are
+available here (D-028).
+
 ## Developer commands
 
 - Linux preview: `make media` (see VELOCITY_PREVIEW.md).

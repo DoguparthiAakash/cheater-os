@@ -186,3 +186,23 @@ This file lists real, current limitations. It is not a wish list.
     `x=1170`) assume the QEMU/OVMF 1280x800 framebuffer. Window bounds are
     clamped for other modes, but icon rows, Files capacity and the Terminal
     row count have only been exercised at 1280x800.
+
+
+## Packaging, fonts and application images (2026-12-23)
+
+41. **GitHub release is staged but not published.** `dist/` holds the
+    checksum-verified 0.1.0 release bundle (ISO + compressed disk images,
+    kernel, notes, licences). The host has no GitHub token or stored
+    credentials, so neither `git push` nor `scripts/github-release.py`
+    upload can complete; see D-028 and `docs/BUILD.md`.
+42. **San Francisco font is not bundled.** Apple's SF font is proprietary and
+    not redistributable under the project's licence rules; the desktop uses
+    the bundled 8x16 bitmap font. Inter and JetBrains Mono are vendored under
+    OFL-1.1 but cgfx does not rasterise TTF yet; switching the default is a
+    future design decision (D-029).
+43. **No Apple app image / official Apple app support.** There is no network
+    driver, writable root, dynamic linker, libSystem, ObjC/AppKit frameworks,
+    HFS+/APFS or DMG mounter, so official Apple apps cannot be downloaded or
+    executed; Apple's licences also prohibit redistribution/use here. A future
+    app package format would target Cheater-native static Mach-O programs
+    (D-029).

@@ -126,10 +126,12 @@ Last updated: 2026-12-20.
 
 ## Blocked
 
-- **GitHub push**: `git push origin master` fails with
-  `could not read Username for 'https://github.com': Device not configured`
-  on this host. No `gh` CLI, SSH keys or stored GitHub credentials are
-  available. A remote with working credentials is needed to publish.
+- **GitHub push and release upload**: `git push origin master` fails with
+  `could not read Username for 'https://github.com'` on this host. No `gh`
+  CLI, SSH keys, keychain item or `GH_TOKEN`/`GITHUB_TOKEN` are available.
+  The verified release bundle is staged in `dist/` (see D-028) and
+  `python3 scripts/github-release.py --dry-run` passes, but publishing
+  requires a token with `Contents: Read and write` (set `GH_TOKEN`).
 - **HFS+ root mount**: no HFS kext is built or linked yet; mockfs CheaterFS is
   the working root.
 - **PDACPIPlatform / IOACPIFamily**: cannot be built with the Command Line
@@ -162,12 +164,14 @@ Last updated: 2026-12-20.
 | GUI screenshots | `build/logs/gui-01-*.png` .. `gui-21-*.png` | 25 real framebuffer captures from the passing smoke test |
 | GUI smoke log | `build/logs/gui-smoke.log` | Script output from the passing run |
 | Host test log | `build/logs/test9.log` | All host tests passed (pre-desktop run; newer run also passed with desktop checks) |
+| Release bundle | `dist/` (git-ignored) | 11 files, 75,662,256 bytes, checksum-verified by `scripts/package-release.py`; GitHub upload blocked by missing token |
 | Earlier milestone logs | `build/logs/qemu-boot*.out` | Boot history including panics and fixes |
 
 ## Next actions
 
-1. Make GitHub authentication available and push the latest work (patch 0019,
-   libcheater, cgfx, Velocity desktop, ISO builder, tests and docs).
+1. Provide a GitHub token with `Contents: Read and write` (`GH_TOKEN`) and
+   run `make release-upload` to push the latest work and publish the verified
+   `dist/` release bundle (`v0.1.0`).
 2. On a host with VirtualBox, boot `build/image/cheater-os.iso` in an EFI VM
    (2048 MB, 1 CPU, optical drive first) and record the result and GOP mode
    in `docs/TEST_RESULTS.md`; this host only executed the QEMU/OVMF path.
