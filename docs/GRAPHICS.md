@@ -13,7 +13,9 @@ The graphics path is implemented and verified in QEMU/OVMF:
 - kernel patch 0019 publishes `/dev/fb0` over the linear framebuffer set up by
   UEFI (`bsd/dev/cheater/cheater_gfx.c`);
 - `graphics/renderer/cgfx.{c,h}` is the independent 2D software renderer;
-- `graphics/fonts/iso_font.{c,h}` supplies the bundled 8x16 bitmap glyphs;
+- `graphics/fonts/iso_font.{c,h}` supplies the bundled 8x16 bitmap glyphs
+  (terminal/mono text); `graphics/fonts/font_atlas.h` and the generated
+  `build/graphics/velocity_font.c` supply the default Inter UI atlas;
 - `desktop/velocity/` is the single-process Velocity compositor using cgfx;
 - `python3 scripts/gui-smoke.py` drives real QEMU input and validates the
   resulting pixels from framebuffer screenshots.
@@ -166,17 +168,30 @@ are listed in `docs/DESKTOP.md`.
 
 ## Fonts
 
-The current desktop renders text with the bundled `iso_font.c` 8x16 bitmap
-font at integer scales 1x and 2x. PureDarwin's type sizes are approximated:
-body text is scale 1 (bold via a second blit at `x+1`) and large titles
-(`Cheater OS`, About/Settings banner) are scale 2. The `assets/fonts/` Inter
-and JetBrains Mono files remain planned for a future vector/rasterizer path;
-they are not used by cgfx yet. `cgfx_text` uses simple bitmap blitting with no
-anti-aliasing, and `cgfx_text_clip` clips per glyph without blending.
+The default UI face is the bundled **Inter** font (`assets/fonts/Inter.ttf`,
+SIL OFL 1.1). Because there is no TrueType rasterizer in the guest, the
+build-host tool `scripts/font2atlas.m` uses macOS CoreText/CoreGraphics at
+build time to rasterise ASCII 32..126 into two coverage-glyph tables (16 px
+line box with 13 px baseline and 32 px line box with 26 px baseline,
+proportional advances). `scripts/build-graphics.sh` compiles and runs the tool
+to produce `build/graphics/velocity_font.c`, which is compiled into
+`velocity_font.o` and linked into `velocityd`. The OFL permits embedding
+rendered glyph outlines/bitmaps; the generated file retains the Inter
+copyright and licence notice and `THIRD_PARTY_NOTICES` lists the source font.
+
+`cgfx_text*` uses the Inter atlas with fractional-coverage alpha blending,
+per-pixel clipping and proportional `cgfx_text_width`. Bold title text is a
+double-strike at `x+1`, as before. `cgfx_mono_text*` keeps the bundled
+`iso_font.c` 8x16 bitmap for the terminal, its fixed 8-px cursor grid and any
+non-ASCII fallback bytes; `cgfx_mono_width` reports that grid. PureDarwin's
+type sizes are approximated with the two Inter sizes; JetBrains Mono remains
+vendored but unused.
 
 ## Verification
 
-- `make graphics` builds `build/graphics/cgfx.o` and `iso_font.o`.
+- `make graphics` builds `build/tools/font2atlas`, generates
+  `build/graphics/velocity_font.c` from `assets/fonts/Inter.ttf`, and builds
+  `cgfx.o`, `velocity_font.o` and `iso_font.o`.
 - `make desktop` builds `build/userspace/bin/velocityd` and the CRI assets.
 - `make test` validates the 17-asset CRI set (dimensions, logo alpha, icon
   coverage, no `wallpaper.cri`), the archive contents and the 12 host preview
@@ -191,6 +206,7 @@ anti-aliasing, and `cgfx_text_clip` clips per glyph without blending.
 
 1. Damage rectangles and partial redraw instead of full-frame repaint.
 2. Double buffering or page-flip presentation.
-3. Anti-aliased vector paths and the bundled Inter/JetBrains Mono fonts.
+3. Anti-aliased vector path rasterization; extended character coverage and
+   optional JetBrains Mono / selectable UI font atlas.
 4. A compositor client protocol with shared-memory surfaces.
 5. Optional GPU backend; never as a prerequisite for core functionality.

@@ -530,3 +530,46 @@ PureDarwin layout, and there is no App Store/Apple app download path.
 Requests to add SF or official Apple apps require the user to supply
 licence-compatible alternatives (e.g. Inter default) or a private,
 non-redistributed build; they are not part of the public release bundle.
+
+
+## D-030 — OFL Inter atlas as default UI font; Cheater `.capp` bundles
+
+**Decision:** Use the already-vendored SIL OFL 1.1 Inter font as the default
+Cheater Graphics UI face instead of Apple's San Francisco font. A build-host
+Objective-C/CoreText tool (`scripts/font2atlas.m`, compiled by
+`scripts/build-graphics.sh` into `build/tools/font2atlas`) rasterises ASCII
+32..126 into two anti-aliased 8-bit coverage atlases (16 px and 32 px line
+boxes) emitted as `build/graphics/velocity_font.c`. That unit is linked into
+`velocityd`; `cgfx_text*` renders proportional Inter glyphs with per-pixel
+alpha blending, while `cgfx_mono_text*` keeps the bundled 8x16 bitmap face for
+the terminal, cursor grid and non-ASCII fallback. The OFL permits embedding
+glyphs; the generated file retains Inter's copyright/licence notice and
+`THIRD_PARTY_NOTICES` lists the font. No Apple SF file or SF-derived bitmap is
+copied or shipped.
+
+Add a Cheater-native application bundle format, `.capp` (`docs/CAPP.md`),
+instead of Apple app images: a directory with `Info.capp` (`CAPPMAGIC=1`,
+name, reverse-DNS identifier, version, `Contents/MacOS/<exec>`, optional
+CRI1 `Contents/Resources/<icon>.cri` and description) and a freestanding
+static x86_64 Mach-O executable. `scripts/mkcapp.py` packs/validates bundles
+and rejects dynamic load commands; `userspace/capp` builds `/usr/bin/capp`
+(`list`, `info`, `check`, `run`) and the shell resolves `.capp` bundles before
+`/bin` or `/usr/bin`. `make apps` builds the sample `Hello.capp`, staged at
+`/Applications/Hello.capp` in the rootfs and ISO. `make test` verifies
+manifest/layout, template rejection (missing magic, path traversal, dynamic
+Mach-O), host execution and rootfs contents.
+
+**Why:** SF and Apple app bundles cannot be redistributed or run without
+dyld/AppKit/HFS+/DMG/network, and the user chose the open alternatives (Inter
++ Cheater `.capp`) after the licensing and technical blockers were explained.
+Inter was already vendored under OFL-1.1, and baking an atlas at build time
+needs no TTF parser in the guest. A static-binary bundle format matches the
+current freestanding userspace and gives apps a real manifest, validation and
+launch path without claiming macOS compatibility.
+
+**Consequence:** The UI now has anti-aliased proportional text at 16/32 px
+(ASCII only, fixed baseline approximations) and the terminal remains 8x16
+monospaced. `.capp` apps are console/static only for now; there is no store,
+network download, signing/sandbox or third-party GUI window protocol. Apple
+`.app`/`.dmg`, SF and official Apple apps remain unsupported and are not
+included in the repository, ISO or release assets.

@@ -59,8 +59,11 @@ The first-generation userspace is deliberately freestanding:
   serial console.
 - `userspace/shell` — `csh-cheater`, the Cheater Shell.
 - `userspace/cheaterfetch` — system information.
-- `graphics/renderer/cgfx` + `graphics/fonts/iso_font` — CPU-only 2D renderer
-  and bitmap font used by the desktop.
+- `userspace/capp` — `capp`, the runtime inspector/launcher for Cheater
+  application bundles (`.capp`); `userspace/apps/hello` is the bundled sample.
+- `graphics/renderer/cgfx` + `graphics/fonts` — CPU-only 2D renderer, the
+  generated OFL Inter glyph atlas for the default UI font, and the 8x16 bitmap
+  font used for terminal/mono text.
 - `desktop/velocity` — `velocityd`, a single-process compositor providing a
   PureDarwin-adapted interface: translucent menu bar, floating dock,
   right-aligned desktop icons, software cursor, procedural PureDarwin

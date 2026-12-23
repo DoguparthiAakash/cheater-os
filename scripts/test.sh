@@ -28,10 +28,14 @@ if [ ! -x "$BIN/velocityd" ] || [ ! -f "$ROOT/build/assets/icon-files-48.cri" ] 
     echo "Velocity desktop or assets missing; building them."
     bash "$ROOT/scripts/build-desktop.sh" >/dev/null
 fi
+if [ ! -x "$BIN/capp" ] || [ ! -f "$ROOT/build/apps/Hello.capp/Info.capp" ]; then
+    echo "Cheater app bundle runtime missing; building it."
+    bash "$ROOT/scripts/build-apps.sh" >/dev/null
+fi
 
 echo
 echo "-- binary format --"
-for p in cheater-init csh-cheater cheaterfetch velocityd; do
+for p in cheater-init csh-cheater cheaterfetch velocityd capp; do
     if file "$BIN/$p" | grep -q "Mach-O 64-bit executable x86_64"; then
         echo "[pass] $p is Mach-O x86_64"
     else
@@ -148,6 +152,84 @@ case "$out" in
 esac
 
 echo
+echo "-- Cheater .capp app bundles --"
+if python3 - "$ROOT" <<'PYCAPP'
+import hashlib, os, shutil, subprocess, sys, tempfile
+root = sys.argv[1]
+mkcapp = os.path.join(root, "scripts", "mkcapp.py")
+bundle = os.path.join(root, "build", "apps", "Hello.capp")
+capp = os.path.join(root, "build", "userspace", "bin", "capp")
+shell = os.path.join(root, "build", "userspace", "bin", "csh-cheater")
+
+manifest = open(os.path.join(bundle, "Info.capp")).read()
+assert manifest.startswith("CAPPMAGIC=1\n"), manifest
+for line in ("name=Hello", "identifier=os.cheater.hello", "version=1.0.0",
+             "executable=Contents/MacOS/hello",
+             "icon=Contents/Resources/icon-terminal-64.cri"):
+    assert line in manifest, line
+exe = open(os.path.join(bundle, "Contents", "MacOS", "hello"), "rb").read()
+assert exe[:4] == b"\xcf\xfa\xed\xfe", "app executable is not Mach-O"
+assert os.access(os.path.join(bundle, "Contents", "MacOS", "hello"), os.X_OK)
+icon = open(os.path.join(bundle, "Contents", "Resources", "icon-terminal-64.cri"), "rb").read()
+assert icon[:4] == b"CRI1"
+
+def run(args, **kw):
+    return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, **kw)
+
+r = run([sys.executable, mkcapp, "check", bundle])
+assert r.returncode == 0, r.stderr
+assert "static x86_64 Mach-O" in r.stdout
+r = run([capp, "check", bundle])
+assert r.returncode == 0 and "Hello 1.0.0" in r.stdout, (r.stdout, r.stderr)
+r = run([capp, "info", bundle])
+assert r.returncode == 0 and "identifier: os.cheater.hello" in r.stdout, r.stdout
+r = run([capp, "run", bundle, "alpha", "beta"])
+assert r.returncode == 0 and "Hello from a Cheater .capp bundle!" in r.stdout, r.stdout
+assert "Arguments: alpha beta" in r.stdout, r.stdout
+r = run([shell], input=bundle + " arg-one\nexit\n")
+assert "Hello from a Cheater .capp bundle!" in r.stdout, r.stdout
+assert "Arguments: arg-one" in r.stdout, r.stdout
+
+with tempfile.TemporaryDirectory() as tmp:
+    # A manifest without CAPPMAGIC or with a traversal path must be rejected.
+    bad = os.path.join(tmp, "Bad.capp")
+    shutil.copytree(bundle, bad)
+    info = os.path.join(bad, "Info.capp")
+    text = open(info).read().replace("CAPPMAGIC=1\n", "")
+    open(info, "w").write(text)
+    assert run([sys.executable, mkcapp, "check", bad]).returncode != 0
+    assert run([capp, "check", bad]).returncode != 0
+
+    bad2 = os.path.join(tmp, "Escape.capp")
+    shutil.copytree(bundle, bad2)
+    info = os.path.join(bad2, "Info.capp")
+    text = open(info).read().replace("Contents/MacOS/hello", "../outside")
+    open(info, "w").write(text)
+    assert run([sys.executable, mkcapp, "check", bad2]).returncode != 0
+    assert run([capp, "check", bad2]).returncode != 0
+
+    # A dynamically linked Mach-O must never be accepted into a bundle.
+    clang = shutil.which("clang")
+    if clang:
+        src = os.path.join(tmp, "dyn.c")
+        dyn = os.path.join(tmp, "dyn")
+        open(src, "w").write("int main(void){return 0;}\n")
+        c = run([clang, "-target", "x86_64-apple-macos11", src, "-o", dyn])
+        if c.returncode == 0:
+            r = run([sys.executable, mkcapp, "pack", "--exec", dyn,
+                     "--name", "Dyn", "--identifier", "os.cheater.dyn",
+                     "--version", "1.0", "--out", os.path.join(tmp, "Dyn.capp")])
+            assert r.returncode != 0 and "dynamic load command" in r.stderr, (r.stdout, r.stderr)
+PYCAPP
+then
+    echo "[pass] Cheater .capp format, runtime utility and shell launch"
+else
+    echo "[fail] Cheater .capp bundles"
+    fail=1
+fi
+
+echo
 echo "-- CheaterFS archive packer --"
 if python3 - "$ROOT" <<'PY'
 import os, struct, subprocess, sys, tempfile
@@ -185,8 +267,10 @@ fi
 
 echo
 echo "-- rootfs archive with Velocity --"
-if [ ! -f "$ROOT/build/mockfs.img" ] || [ ! -f "$ROOT/build/rootfs/usr/bin/velocityd" ]; then
-    echo "Staged rootfs missing; running build-rootfs.sh without HFS image."
+if [ ! -f "$ROOT/build/mockfs.img" ] || [ ! -f "$ROOT/build/rootfs/usr/bin/velocityd" ] ||
+   [ ! -x "$ROOT/build/rootfs/usr/bin/capp" ] ||
+   [ ! -f "$ROOT/build/rootfs/Applications/Hello.capp/Info.capp" ]; then
+    echo "Staged rootfs missing or stale; running build-rootfs.sh without HFS image."
     SKIP_IMAGE=1 bash "$ROOT/scripts/build-rootfs.sh" >/dev/null
 fi
 if python3 - "$ROOT" <<'PY'
@@ -216,6 +300,18 @@ for name in icon_assets:
     assert data[off:off + 4] == b"CRI1", f"{name} extent is not a CRI file"
 off, size, _ = entries["/usr/bin/velocityd"]
 assert data[off:off + 4] in (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf"), "velocityd extent is not Mach-O"
+for name in ("/usr/bin/capp", "/Applications/Hello.capp/Contents/MacOS/hello"):
+    assert name in entries and entries[name][2] == 1, f"{name} missing from archive"
+    off, size, _ = entries[name]
+    assert data[off:off + 4] == b"\xcf\xfa\xed\xfe", f"{name} is not Mach-O"
+for name in ("/Applications/Hello.capp/Info.capp",
+             "/Applications/Hello.capp/Contents/Resources/icon-terminal-64.cri"):
+    assert name in entries and entries[name][2] == 1, f"{name} missing from archive"
+off, size, _ = entries["/Applications/Hello.capp/Info.capp"]
+assert data[off:off + 12] == b"CAPPMAGIC=1\n", "Info.capp extent is wrong"
+off, size, _ = entries["/Applications/Hello.capp/Contents/Resources/icon-terminal-64.cri"]
+assert data[off:off + 4] == b"CRI1", "bundle icon extent is not CRI1"
+assert not any(p.endswith(".dmg") or "/.app/" in p for p in entries), "Apple image leaked into rootfs"
 PY
 then
     echo "[pass] rootfs archive contains velocityd and CRI assets"

@@ -916,14 +916,14 @@ render_terminal(velocity_state *s, vel_window *w, cgfx_canvas *c,
         if (ty + 16 > input_y - 4) {
             break;
         }
-        cgfx_text_clip(c, left, ty, left, right - left, w->term_lines[i],
-                       term_line_color(w->term_style[i]), 1);
+        cgfx_mono_text_clip(c, left, ty, left, right - left, w->term_lines[i],
+                            term_line_color(w->term_style[i]), 1);
     }
 
     cgfx_blend(c, left, input_y - 5, right - left, 1, 0xFFFFFF, 18);
-    cgfx_text(c, left, input_y, VEL_TERM_PROMPT, CGFX_ORANGE_HI, 1);
+    cgfx_mono_text(c, left, input_y, VEL_TERM_PROMPT, CGFX_ORANGE_HI, 1);
     int text_x = left + VEL_TERM_PROMPT_LEN * 8;
-    cgfx_text(c, text_x, input_y, w->term_input, COL_TERM_FG, 1);
+    cgfx_mono_text(c, text_x, input_y, w->term_input, COL_TERM_FG, 1);
     int cursor_x = text_x + w->term_input_len * 8;
     if (focused) {
         cgfx_fill(c, cursor_x, input_y + 1, 8, 15, CGFX_ORANGE);
@@ -1269,7 +1269,7 @@ render_settings(velocity_state *s, vel_window *w, cgfx_canvas *c, int focused)
         text_bold(c, sx, sy, "Settings",
                   pane == VEL_SET_PANE_HOME ? COL_TEXT : 0x8A7D72, 1);
         if (pane != VEL_SET_PANE_HOME) {
-            int cx = sx + 8 * 8 + 10;
+            int cx = sx + cgfx_text_width("Settings", 1) + 10;
             draw_chevron(c, cx + 2, cy + VEL_SET_TB_H / 2, 1, 0xB9AEA4, 255);
             text_clip_bold(c, cx + 16, sy, cx + 16,
                            bx + cw - 190 - 10 - (cx + 16),

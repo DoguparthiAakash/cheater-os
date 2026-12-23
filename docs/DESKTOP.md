@@ -44,12 +44,13 @@ selected icons, reimplemented inside one freestanding process. See
 | `desktop/velocity/apps.c` | read-only Files browser over CheaterFS and Settings interactions |
 | `desktop/velocity/format.c` | time/date formatting without libc |
 | `graphics/renderer/cgfx.{c,h}` | independent software 2D renderer |
-| `graphics/fonts/iso_font.{c,h}` | bundled 8x16 bitmap font |
+| `graphics/fonts/iso_font.{c,h}` | bundled 8x16 bitmap font (terminal/mono) |
+| `graphics/fonts/font_atlas.h`, `scripts/font2atlas.m` | OFL Inter coverage-atlas tables generated from `assets/fonts/Inter.ttf` into `build/graphics/velocity_font.c` (default UI font) |
 | `libraries/libcheater/runtime.c` | freestanding memory/string helpers |
 
 `scripts/build-desktop.sh` runs `scripts/mkassets.py` and compiles the six
 Velocity modules into `velocityd` linked statically with `crt0.o`,
-`runtime.o`, `cgfx.o` and `iso_font.o`.
+`runtime.o`, `cgfx.o`, `velocity_font.o` and `iso_font.o`.
 
 ### Staged assets
 
@@ -305,9 +306,12 @@ been exercised.
   generation has no dynamic linker, frameworks, Objective-C runtime,
   WindowServer, Wayland/Mesa or separate processes. The interface is
   reimplemented in C against cgfx.
-- Text uses only the bundled 8x16 bitmap font at scale 1 and scale 2; bold is
-  a double-strike at `x+1`. PureDarwin's system font sizes are approximated,
-  not reproduced; Inter and JetBrains Mono are still unused by cgfx.
+- The default UI text uses an anti-aliased 16/32 px atlas generated at build
+  time from the bundled OFL Inter font (proportional advances, ASCII 32..126),
+  with bold as a double-strike at `x+1`. PureDarwin's exact system font sizes
+  are approximated, not reproduced. The terminal keeps the bundled 8x16
+  bitmap grid via `cgfx_mono_text*`, which is also the fallback for non-ASCII
+  bytes. JetBrains Mono is vendored but unused; San Francisco is not used.
 - PureDarwin's Hexley-derived `beak` logo is not used. Cheater's own mark is
   used in the menu bar, Welcome/About/Settings banner and About dock tile.
 - The accent colour is Cheater orange (`#F26B1D`, highlight `#FF8A3D`) rather

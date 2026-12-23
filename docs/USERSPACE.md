@@ -70,7 +70,12 @@ Built-ins:
 - `reboot`, `poweroff`, `exit`.
 
 Other commands are looked up in `/bin` then `/usr/bin`, forked and executed
-with the inherited environment. The shell uses only raw syscalls. It relies on
+with the inherited environment. Before that, `NAME.capp` or `NAME` is tried as
+a Cheater application bundle: an explicit `.capp` path is resolved against the
+shell's cwd, and a bare name is looked up as `/Applications/NAME.capp`. The
+shell reads `Info.capp`, validates `CAPPMAGIC=1` and the
+`Contents/MacOS/...` executable path, then forks/execs that static Mach-O
+binary (see `docs/CAPP.md`). The shell uses only raw syscalls. It relies on
 the tty line discipline for input echo (the shell does not echo typed
 characters a second time) and keeps a small line buffer with backspace and
 Ctrl-C handling.
@@ -83,10 +88,22 @@ Ctrl-C handling.
 Prints the Cheater mark, kernel identity, architecture, boot method, executable
 format, PID, UID/GID and the contents of `/etc/cheater-release`.
 
+### `capp` and `Hello.capp`
+
+`/usr/bin/capp` is a static Mach-O utility (`userspace/capp/capp.c`) with
+`list`, `info`, `check` and `run` subcommands for `.capp` bundles. It checks
+the manifest and parses Mach-O load commands in the guest, rejecting dynamic
+load commands. `/Applications/Hello.capp` is the sample bundle built by
+`make apps` from `userspace/apps/hello.c` with `scripts/mkcapp.py`; its icon
+is a copy of the bundled CRI1 terminal icon. The current `.capp` generation
+covers freestanding console/static programs; there is no window-server client
+protocol, network app store or Apple `.app`/`.dmg` support (`docs/CAPP.md`).
+
 ### `velocityd` (Velocity desktop)
 
 A static Mach-O compositor built from `desktop/velocity/` with cgfx (graphics
-renderer) and the 8x16 bitmap font. Its interface adapts PureDarwin's desktop
+renderer), the generated OFL Inter UI atlas (16/32 px, default UI text) and the
+8x16 bitmap font for terminal/mono text. Its interface adapts PureDarwin's desktop
 layout (menu bar, floating dock, right-aligned desktop icons, Finder-style
 Files, Settings home/pane cards) inside one process; see `docs/DESKTOP.md`
 and `docs/DECISIONS.md` D-024 to D-027. `cheater-init` launches it before the
@@ -110,9 +127,14 @@ See `docs/DESKTOP.md` for layout, input mapping and behavior.
 
 ```
 /
+├── Applications/Hello.capp/
+│   ├── Info.capp
+│   └── Contents/MacOS/hello
+│       Contents/Resources/icon-terminal-64.cri
 ├── bin/csh-cheater
 ├── sbin/cheater-init
 ├── sbin/launchd -> cheater-init
+├── usr/bin/capp
 ├── usr/bin/cheaterfetch
 ├── usr/bin/velocityd
 ├── usr/share/velocity/

@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-20.
+Last updated: 2026-12-23.
 
 ## Verified complete
 
@@ -15,11 +15,11 @@ Last updated: 2026-12-20.
 - `libfirehose_kernel.a` built from Apple libdispatch source.
 - **Real XNU 8020.140.41 kernel built** as Mach-O x86_64.
 - **Static Mach-O userspace built**: `cheater-init`, `csh-cheater`,
-  `cheaterfetch` and `velocityd`.
+  `cheaterfetch`, `velocityd`, `capp` and the sample `hello` app.
 - **UEFI loader built** (`BOOTX64.EFI`, PE32+ EFI application) and 128 MB ESP
   image assembled, including a local `ramdisk.img` loaded by xnu-loader.
-- **Bootable UEFI-only ISO** (`build/image/cheater-os.iso`, 46,989,312 bytes,
-  22,944 x 2048 sectors): ISO 9660 + Joliet tree plus an El Torito platform
+- **Bootable UEFI-only ISO** (`build/image/cheater-os.iso`, 47,071,232 bytes,
+  22,984 x 2048 sectors): ISO 9660 + Joliet tree plus an El Torito platform
   `0xEF` validation entry and bootable no-emulation initial entry pointing at
   a 28 MB FAT16 ESP image (`build/image/iso-esp.img`) that contains
   `EFI/BOOT/BOOTX64.EFI`, `EFI/BOOT/kernel`, `EFI/BOOT/boot-args.txt` and
@@ -57,7 +57,12 @@ Last updated: 2026-12-20.
   `cheaterinput: /dev/input0 PS/2 ready`.
 - **Cheater Graphics (`graphics/renderer/cgfx.{c,h}` + `iso_font.{c,h}`)**:
   independent CPU-only 2D renderer with rounded rectangles, soft shadows,
-  gradients, alpha blending, bitmap text and CRI1 images. Optimized during
+  gradients, alpha blending, bitmap text and CRI1 images. The default UI text
+  now uses an anti-aliased proportional Inter atlas (16 px and 32 px line
+  boxes, ASCII 32..126) baked at build time from the vendored OFL
+  `assets/fonts/Inter.ttf` by `scripts/font2atlas.m`; the terminal keeps the
+  8x16 bitmap face (`cgfx_mono_text*`). Apple's San Francisco font is not
+  used or redistributed (D-029, D-030). Optimized during
   desktop bring-up (exact div255 blend, row-span fills, single-pass shadows);
   warm full-frame repaint measured about 42-69 ms render + 9-16 ms present
   under QEMU TCG after a ~0.56 s first frame.
@@ -80,6 +85,17 @@ Last updated: 2026-12-20.
   Settings toggles dim picture, desktop icons and 12/24-hour clock live and
   selects the four wallpapers; state is per-boot. Menu-bar titles/status icons
   and the Settings search field are visual only.
+- **Cheater `.capp` application bundles** (`docs/CAPP.md`, D-030):
+  `scripts/mkcapp.py` packs and validates directory bundles (`Info.capp` with
+  `CAPPMAGIC=1`, `Contents/MacOS/<static-exec>`, optional CRI1 icon);
+  `/usr/bin/capp` provides `list`, `info`, `check` and `run`; `csh-cheater`
+  resolves explicit `.capp` paths and `/Applications/NAME.capp` before
+  `/bin`/`/usr/bin`. `make apps` builds `capp` and `Hello.capp` from
+  `userspace/apps/hello.c`; rootfs and ISO include `/Applications/Hello.capp`.
+  `make test` verifies manifest/layout, rejects missing magic, path traversal
+  and dynamically linked Mach-O input, and runs the sample via `capp run` and
+  the shell. There is no app store, network download, Apple `.app`/`.dmg`
+  support or third-party GUI window protocol yet.
 - **GUI smoke test passes** (`python3 scripts/gui-smoke.py`): boots the real
   ESP in QEMU/OVMF, drives PS/2 keyboard/mouse through the QEMU monitor and
   verifies 45 pixel/region checks across 25 screenshots (`build/logs/gui-01-*.png`
@@ -99,8 +115,9 @@ Last updated: 2026-12-20.
   `ioctl` zeroed a live pointer and crashed the desktop during bring-up).
 - **Host tests pass** (`make test`): binary format including `velocityd`, CRI
   asset headers/sizes, patch 0019 applied, shell built-ins, host file access,
-  `cheaterfetch`, CheaterFS archive format, the 17-asset set (3 logos + 14
-  PureDarwin/Trenta icons, no `wallpaper.cri`), archive contents with Velocity,
+  `cheaterfetch`, Cheater `.capp` bundle checks/launch, CheaterFS archive
+  format, the 17-asset set (3 logos + 14 PureDarwin/Trenta icons, no
+  `wallpaper.cri`), archive contents with Velocity and `Hello.capp`,
   the 12 host-side layout/preview scenarios in `tools/velocity-preview/`, and
   (when the ISO exists) `scripts/mkiso.py --verify build/image/cheater-os.iso`.
 - Raw HFS+ root image still built (`build/rootfs.img`, 64 MB) for the future
@@ -149,14 +166,15 @@ Last updated: 2026-12-20.
 | Artifact | Path | State |
 |---|---|---|
 | Kernel | `build/kernel/kernel.release` | Built, verified Mach-O, boots to userspace and Velocity in QEMU |
-| Userspace | `build/userspace/bin/*` | `cheater-init`, `csh-cheater`, `cheaterfetch`, `velocityd`; built and tested |
-| Graphics | `build/graphics/{cgfx.o,iso_font.o}` | Built by `make graphics` |
+| Userspace | `build/userspace/bin/*` | `cheater-init`, `csh-cheater`, `cheaterfetch`, `velocityd`, `capp`, `hello`; built and tested |
+| App bundle | `build/apps/Hello.capp/` | Packed/validated by `scripts/mkcapp.py`; staged as `/Applications/Hello.capp` |
+| Graphics | `build/graphics/{cgfx.o,velocity_font.o,iso_font.o}` | Built by `make graphics` (Inter atlas generated from OFL font) |
 | CRI assets | `build/assets/*.cri` | Generated by `scripts/mkassets.py` (`make desktop`) |
-| CheaterFS root archive | `build/mockfs.img` | Built by `make rootfs`, includes Velocity, booted as `ramdisk.img` |
+| CheaterFS root archive | `build/mockfs.img` | Built by `make rootfs`, includes Velocity, `capp` and `/Applications/Hello.capp`, booted as `ramdisk.img` |
 | HFS+ root image | `build/rootfs.img` | Built, not yet mountable by this kernel |
 | Loader | `build/bootloader/BOOTX64.EFI` | Built, PE32+ EFI |
 | ESP image | `build/image/esp.img` | Built, boots to Velocity desktop + Cheater shell under OVMF |
-| Bootable UEFI ISO | `build/image/cheater-os.iso` | Built (46,989,312 bytes, EFI-only), boots to Velocity desktop under QEMU/OVMF from `-cdrom`; VirtualBox run not performed |
+| Bootable UEFI ISO | `build/image/cheater-os.iso` | Built (47,071,232 bytes, EFI-only), boots to Velocity desktop under QEMU/OVMF from `-cdrom`; VirtualBox run not performed |
 | El Torito ESP image | `build/image/iso-esp.img` | 28 MB FAT16 embedded in the ISO catalog entry |
 | ISO boot session | `build/logs/qemu-iso-serial.log`, `build/logs/iso-smoke-desktop.png` | XNU -> mockfs -> `/dev/fb0` + `/dev/input0` -> `velocityd` desktop from the ISO; `make iso-smoke` passes |
 | Serial shell boot log | `build/logs/qemu-boot26.out` | XNU -> mockfs -> PID 1 -> shell session |

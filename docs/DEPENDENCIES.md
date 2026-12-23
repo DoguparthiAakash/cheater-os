@@ -27,8 +27,11 @@ is needed. The desktop asset step compiles `scripts/svg2png.m` (bundled with
 the repo) into `build/tools/svg2png` using the host Command Line Tools clang
 and the macOS **AppKit** framework to rasterise the fourteen vendored
 PureDarwin/Trenta SVG icons; `sips` (macOS) crops and resizes the Cheater logo
-mask. `scripts/test.sh` runs the host preview with the bundled 8x16 bitmap
-font and does not need numpy/PIL. The kernel parser (patch 0018) and framebuffer/input driver (patch
+mask. `scripts/test.sh` runs the host preview with the Inter atlas and the bundled
+8x16 mono bitmap font and does not need numpy/PIL. `scripts/font2atlas.m` is
+compiled against host Foundation/CoreText/CoreGraphics (Command Line Tools
+frameworks) to bake the atlas at build time; these frameworks are not shipped
+in the OS. The kernel parser (patch 0018) and framebuffer/input driver (patch
 0019) are built into XNU; cgfx and Velocity build with the existing Command
 Line Tools `clang`/`ld` and no external libraries. `scripts/gui-smoke.py` and
 `scripts/iso-smoke.py` use Python 3 stdlib sockets/subprocess and the installed
@@ -69,8 +72,11 @@ and a later phase can enable them without guessing revisions.
 - **APSL-2.0**: XNU and Apple kernel components.
 - **Apache-2.0**: libdispatch, libplatform and original Cheater OS code.
 - **BSD-3-Clause**: iig-tools, xnu-loader, GNU-EFI.
-- **OFL-1.1**: Inter and JetBrains Mono fonts (bundled assets; not yet used by
-  cgfx, which currently uses the project's 8x16 bitmap font).
+- **OFL-1.1**: Inter is the default desktop UI font — `scripts/font2atlas.m`
+  rasterises ASCII glyphs from `assets/fonts/Inter.ttf` into the generated
+  glyph atlas at build time (OFL permits embedding; notice retained in the
+  generated file and `THIRD_PARTY_NOTICES`). JetBrains Mono remains a bundled
+  asset not yet used by cgfx.
 - **MPL-2.0 OR BSD-2-Clause**: PureDarwin desktop reference
   (`assets/puredarwin/PUREDARWIN_LICENSE.txt`, `PUREDARWIN-NOTICE`,
   `gradients.js`); Cheater's C adaptation is in `desktop/velocity/`.

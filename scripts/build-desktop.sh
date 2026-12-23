@@ -16,9 +16,13 @@ mkdir -p "$OBJ" "$BIN" "$GRAPHICS"
 
 # The graphics renderer objects and libcheater crt/runtime are prerequisites.
 # Rebuild the renderer if it is missing or any of its sources changed.
-if [ ! -f "$GRAPHICS/cgfx.o" ] || [ ! -f "$GRAPHICS/iso_font.o" ] ||
+if [ ! -f "$GRAPHICS/cgfx.o" ] || [ ! -f "$GRAPHICS/velocity_font.o" ] ||
+   [ ! -f "$GRAPHICS/iso_font.o" ] ||
    [ "$ROOT/graphics/renderer/cgfx.c" -nt "$GRAPHICS/cgfx.o" ] ||
    [ "$ROOT/graphics/renderer/cgfx.h" -nt "$GRAPHICS/cgfx.o" ] ||
+   [ "$ROOT/graphics/fonts/font_atlas.h" -nt "$GRAPHICS/cgfx.o" ] ||
+   [ "$ROOT/graphics/fonts/font_atlas.h" -nt "$GRAPHICS/velocity_font.o" ] ||
+   [ "$ROOT/assets/fonts/Inter.ttf" -nt "$GRAPHICS/velocity_font.c" ] ||
    [ "$ROOT/graphics/fonts/iso_font.c" -nt "$GRAPHICS/iso_font.o" ] ||
    [ "$ROOT/graphics/fonts/iso_font.h" -nt "$GRAPHICS/iso_font.o" ]; then
     bash "$ROOT/scripts/build-graphics.sh"
@@ -49,7 +53,7 @@ echo "  LD  velocityd"
 "$LD" -arch x86_64 -platform_version macos 11.0 11.0 \
     -static -e _start \
     "$OBJ/crt0.o" "$OBJ/runtime.o" \
-    "${OBJECTS[@]}" "$GRAPHICS/cgfx.o" "$GRAPHICS/iso_font.o" \
+    "${OBJECTS[@]}" "$GRAPHICS/cgfx.o" "$GRAPHICS/velocity_font.o" "$GRAPHICS/iso_font.o" \
     -o "$BIN/velocityd"
 
 file "$BIN/velocityd"

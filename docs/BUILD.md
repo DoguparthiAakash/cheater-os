@@ -38,10 +38,12 @@ Artifacts:
 | Path | Meaning |
 |---|---|
 | `build/kernel/kernel.release` | XNU Mach-O kernel |
-| `build/userspace/bin/` | `cheater-init`, `csh-cheater`, `cheaterfetch`, `velocityd` |
-| `build/graphics/` | `cgfx.o`, `iso_font.o` |
+| `build/userspace/bin/` | `cheater-init`, `csh-cheater`, `cheaterfetch`, `velocityd`, `capp`, sample `hello` |
+| `build/apps/Hello.capp/` | Cheater application bundle staged into `/Applications/Hello.capp` |
+| `build/graphics/` | `cgfx.o`, generated Inter atlas `velocity_font.c/.o`, `iso_font.o` |
+| `build/tools/font2atlas` | Build-host CoreText rasteriser for the OFL Inter atlas |
 | `build/assets/` | 17 generated CRI1 assets (3 Cheater logos + 14 icons rasterised from PureDarwin/Trenta SVG sources; no wallpaper CRI) |
-| `build/rootfs/` | staged root filesystem (includes `/usr/bin/velocityd` and `/usr/share/velocity/*.cri`) |
+| `build/rootfs/` | staged root filesystem (includes `/usr/bin/velocityd`, `/usr/bin/capp`, `/Applications/Hello.capp` and `/usr/share/velocity/*.cri`) |
 | `build/mockfs.img` | CheaterFS archive packed from the staged root (mockfs root, copied to the ESP as `ramdisk.img`) |
 | `build/rootfs.img` | raw HFS+ root image (built for the future HFS+ path; not booted yet) |
 | `build/bootloader/BOOTX64.EFI` | UEFI loader |
@@ -64,8 +66,9 @@ Artifacts:
 | `userspace` | Build static Mach-O programs |
 | `rootfs` | Stage and format the root filesystem |
 | `drivers` | Verify the built-in framebuffer/input driver (kernel patch 0019) |
-| `graphics` | Build the Cheater Graphics renderer and 8x16 font |
+| `graphics` | Build the Cheater Graphics renderer, generated Inter atlas and 8x16 mono font |
 | `desktop` | Build the Velocity desktop binary and CRI assets |
+| `apps` | Build the `capp` runtime utility and package `Hello.capp` |
 | `image` | Assemble the UEFI ESP image |
 | `iso` | Build the bootable UEFI-only ISO (`build/image/cheater-os.iso`) |
 | `iso-smoke` | Boot the ISO in QEMU/OVMF, verify serial markers + desktop screendump |

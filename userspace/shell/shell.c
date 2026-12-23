@@ -243,6 +243,8 @@ static int cmd_help(void)
         "  clear                clear the terminal\n"
         "  reboot | poweroff    restart or power off\n"
         "  exit                 leave the shell\n"
+        "  APP.capp | /path/APP.capp   run a Cheater application bundle\n"
+        "  APP                  run /Applications/APP.capp if present\n"
         "Any other command is executed from /bin or /usr/bin.\n");
     return 0;
 }
@@ -253,23 +255,8 @@ static int cmd_uname(void)
     return 0;
 }
 
-static int run_external(int argc, char **argv)
+static int run_program(const char *path, char **argv)
 {
-    char path[512];
-    path_join("/bin", argv[0], path, sizeof(path));
-    int probe = cheater_open(path, CHEATER_O_RDONLY, 0);
-    if (probe < 0) {
-        path_join("/usr/bin", argv[0], path, sizeof(path));
-        probe = cheater_open(path, CHEATER_O_RDONLY, 0);
-        if (probe < 0) {
-            out("csh: command not found: ");
-            out(argv[0]);
-            out("\n");
-            return 127;
-        }
-    }
-    cheater_close(probe);
-
     int pid = cheater_fork();
     if (pid == 0) {
         cheater_execve(path, argv, saved_envp);
@@ -283,6 +270,149 @@ static int run_external(int argc, char **argv)
     int status = 0;
     cheater_wait4(pid, &status, 0, CHEATER_NULL);
     return status;
+}
+
+/* Read the executable key from <bundle>/Info.capp. Returns 0 only for a
+ * manifest with CAPPMAGIC=1 and a safe Contents/MacOS/<name> path. */
+static int capp_executable(const char *bundle, char *rel, unsigned long cap)
+{
+    char path[640];
+    char buf[2048];
+    long total = 0;
+    int fd;
+    int saw_magic = 0;
+    int found = 0;
+
+    path_join(bundle, "Info.capp", path, sizeof(path));
+    fd = cheater_open(path, CHEATER_O_RDONLY, 0);
+    if (fd < 0) {
+        return -1;
+    }
+    while (total < (long)sizeof(buf) - 1) {
+        long n = cheater_read(fd, buf + total,
+                              sizeof(buf) - 1 - (unsigned long)total);
+        if (n <= 0) {
+            break;
+        }
+        total += n;
+    }
+    cheater_close(fd);
+    if (total <= 0) {
+        return -1;
+    }
+    buf[total] = '\0';
+
+    char *p = buf;
+    while (*p) {
+        char *line = p;
+        char *eq;
+        while (*p && *p != '\n') {
+            p++;
+        }
+        if (*p == '\n') {
+            *p++ = '\0';
+        }
+        unsigned long len = cheater_strlen(line);
+        while (len > 0 && (line[len - 1] == '\r' ||
+                           line[len - 1] == ' ' || line[len - 1] == '\t')) {
+            line[--len] = '\0';
+        }
+        while (*line == ' ' || *line == '\t') {
+            line++;
+        }
+        if (*line == '\0' || *line == '#') {
+            continue;
+        }
+        if (cheater_strcmp(line, "CAPPMAGIC=1") == 0) {
+            saw_magic = 1;
+            continue;
+        }
+        if (!saw_magic) {
+            return -1;
+        }
+        eq = cheater_strchr(line, '=');
+        if (!eq) {
+            return -1;
+        }
+        *eq++ = '\0';
+        if (cheater_strcmp(line, "executable") == 0) {
+            cheater_strncpy(rel, eq, cap);
+            found = 1;
+        }
+    }
+    if (!saw_magic || !found) {
+        return -1;
+    }
+    if (cheater_strncmp(rel, "Contents/MacOS/", 15) != 0 ||
+        cheater_strlen(rel) <= 15) {
+        return -1;
+    }
+    if (cheater_strchr(rel, '\n') != CHEATER_NULL) {
+        return -1;
+    }
+    for (char *q = rel; *q; q++) {
+        if (q[0] == '.' && q[1] == '.' &&
+            (q[2] == '\0' || q[2] == '/')) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int run_capp(const char *bundle, char **argv)
+{
+    char rel[256];
+    char exe[640];
+
+    if (capp_executable(bundle, rel, sizeof(rel)) < 0) {
+        return -1;
+    }
+    path_join(bundle, rel, exe, sizeof(exe));
+    return run_program(exe, argv);
+}
+
+static int run_external(int argc, char **argv)
+{
+    char path[640];
+    char bundle[640];
+    unsigned long n = cheater_strlen(argv[0]);
+
+    (void)argc;
+    /* Explicit bundle path (relative to the shell's cwd or absolute). */
+    if (n >= 5 && cheater_strcmp(argv[0] + n - 5, ".capp") == 0) {
+        path_join(cwd, argv[0], bundle, sizeof(bundle));
+        if (run_capp(bundle, argv) < 0) {
+            out("csh: invalid .capp bundle: ");
+            out(bundle);
+            out("\n");
+            return 126;
+        }
+        return 0;
+    }
+    /* Bare app name: look for /Applications/<name>.capp first. */
+    if (cheater_strchr(argv[0], '/') == CHEATER_NULL && n < 200) {
+        cheater_strncpy(bundle, "/Applications/", sizeof(bundle));
+        cheater_strcat(bundle, argv[0]);
+        cheater_strcat(bundle, ".capp");
+        if (run_capp(bundle, argv) >= 0) {
+            return 0;
+        }
+    }
+
+    path_join("/bin", argv[0], path, sizeof(path));
+    int probe = cheater_open(path, CHEATER_O_RDONLY, 0);
+    if (probe < 0) {
+        path_join("/usr/bin", argv[0], path, sizeof(path));
+        probe = cheater_open(path, CHEATER_O_RDONLY, 0);
+        if (probe < 0) {
+            out("csh: command not found: ");
+            out(argv[0]);
+            out("\n");
+            return 127;
+        }
+    }
+    cheater_close(probe);
+    return run_program(path, argv);
 }
 
 int main(long argc, char **argv, char **envp)

@@ -99,10 +99,13 @@ This file lists real, current limitations. It is not a wish list.
     target and has not been measured on native hardware or with a GPU.
 26. **CRI1 assets are uncompressed and font coverage is limited.** The 17
     CRI1 assets (3 logos + 14 icons, ~0.33 MB total; wallpapers are procedural
-    and cached in memory) are raw pixels loaded entirely in memory. Text uses
-    only the bundled 8x16 bitmap font at integer scales with no anti-aliasing;
-    the Inter and JetBrains Mono assets are not used by cgfx yet. Generating
-    the icon CRIs needs macOS AppKit (`scripts/svg2png.m`).
+    and cached in memory) are raw pixels loaded entirely in memory. Default UI
+    text now uses an anti-aliased atlas baked at build time from the OFL Inter
+    font, but only ASCII 32..126 at two fixed pixel sizes (16 and 32 px line
+    boxes); there is no runtime TTF rasterizer, kerning shaping or Unicode
+    coverage, and non-ASCII/terminal glyphs use the 8x16 bitmap font. Building
+    the atlas and icon CRIs needs macOS CoreText/AppKit (`scripts/font2atlas.m`,
+    `scripts/svg2png.m`).
 27. **Input is polled PS/2 only (patch 0019 built-in driver, not a kext).**
     The i8042 path is single-CPU polling with 3-byte mouse packets and 9-bit
     relative deltas. Packets with overflow flags drop motion; there is no
@@ -195,14 +198,19 @@ This file lists real, current limitations. It is not a wish list.
     kernel, notes, licences). The host has no GitHub token or stored
     credentials, so neither `git push` nor `scripts/github-release.py`
     upload can complete; see D-028 and `docs/BUILD.md`.
-42. **San Francisco font is not bundled.** Apple's SF font is proprietary and
-    not redistributable under the project's licence rules; the desktop uses
-    the bundled 8x16 bitmap font. Inter and JetBrains Mono are vendored under
-    OFL-1.1 but cgfx does not rasterise TTF yet; switching the default is a
-    future design decision (D-029).
-43. **No Apple app image / official Apple app support.** There is no network
-    driver, writable root, dynamic linker, libSystem, ObjC/AppKit frameworks,
-    HFS+/APFS or DMG mounter, so official Apple apps cannot be downloaded or
-    executed; Apple's licences also prohibit redistribution/use here. A future
-    app package format would target Cheater-native static Mach-O programs
-    (D-029).
+42. **San Francisco font is not bundled; Inter is the default UI font.**
+    Apple's SF font is proprietary and not redistributable under the project's
+    licence rules, so it is not used. The desktop instead links a coverage
+    atlas baked from the bundled OFL-1.1 Inter (`assets/fonts/Inter.ttf`,
+    ASCII 32..126 at 16/32 px); the terminal keeps the 8x16 bitmap face.
+    Text metrics approximate PureDarwin rather than matching SF exactly, and
+    text beyond ASCII falls back to the bitmap font (D-029, D-030).
+43. **No Apple app image / official Apple app support; `.capp` is Cheater's
+    own format.** There is no network driver, writable root, dynamic linker,
+    libSystem, ObjC/AppKit frameworks, HFS+/APFS or DMG mounter, so official
+    Apple apps cannot be downloaded or executed; Apple's licences also
+    prohibit redistribution/use here. Cheater `.capp` bundles (`docs/CAPP.md`)
+    hold validated static x86_64 Mach-O programs and currently run from the
+    shell as console apps (`/Applications/Hello.capp`). There is no app store,
+    downloader, signature/entitlement system or compositor client protocol for
+    third-party GUI windows yet (D-029, D-030).

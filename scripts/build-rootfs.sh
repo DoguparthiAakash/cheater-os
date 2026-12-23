@@ -18,6 +18,9 @@ if [ ! -x "$BIN/velocityd" ]; then
     echo "error: Velocity desktop not built (run: make desktop)" >&2
     exit 1
 fi
+if [ ! -x "$BIN/capp" ] || [ ! -f "$ROOT/build/apps/Hello.capp/Info.capp" ]; then
+    bash "$ROOT/scripts/build-apps.sh" >/dev/null
+fi
 ASSET_LIST=(
     logo.cri logo-220.cri logo-86.cri
     icon-files-48.cri icon-terminal-48.cri icon-settings-48.cri
@@ -34,13 +37,18 @@ for asset in "${ASSET_LIST[@]}"; do
 done
 
 rm -rf "$STAGE"
-mkdir -p "$STAGE"/{sbin,bin,usr/bin,etc,dev,tmp,var,root,proc,system}
+mkdir -p "$STAGE"/{sbin,bin,usr/bin,etc,dev,tmp,var,root,proc,system,Applications}
 mkdir -p "$STAGE/usr/share/velocity"
 
 install -m 0755 "$BIN/cheater-init"  "$STAGE/sbin/cheater-init"
 install -m 0755 "$BIN/csh-cheater"   "$STAGE/bin/csh-cheater"
 install -m 0755 "$BIN/cheaterfetch"  "$STAGE/usr/bin/cheaterfetch"
 install -m 0755 "$BIN/velocityd"     "$STAGE/usr/bin/velocityd"
+install -m 0755 "$BIN/capp"          "$STAGE/usr/bin/capp"
+cp -R "$ROOT/build/apps/Hello.capp"  "$STAGE/Applications/Hello.capp"
+chmod 0755 "$STAGE/Applications/Hello.capp/Contents/MacOS/hello"
+chmod 0644 "$STAGE/Applications/Hello.capp/Info.capp" \
+           "$STAGE/Applications/Hello.capp/Contents/Resources/icon-terminal-64.cri"
 for asset in "${ASSET_LIST[@]}"; do
     install -m 0644 "$ASSETS/$asset"  "$STAGE/usr/share/velocity/$asset"
 done

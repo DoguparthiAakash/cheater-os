@@ -29,24 +29,31 @@ only after a command has actually been run. See `docs/PROGRESS.md`,
 | XNU 11215 (modern) build | **Blocked** — needs private KDK `TrustCache/API.h` / TXM |
 | XNU 8020 (Big Sur) kernel build | **Built** — `build/kernel/kernel.release`, Mach-O x86_64, 16 MB |
 | Branding assets | Implemented; canonical leaping-jaguar logo installed |
-| Desktop interface | **Adapted from PureDarwin** (`58a6c909`) inside the static single-process cgfx compositor; 3 logos + 14 PureDarwin/Trenta icons, 4 procedural wallpapers, menu bar, floating dock, Files, Settings, About, Welcome |
+| Desktop interface | **Adapted from PureDarwin** (`58a6c909`) inside the static single-process cgfx compositor; 3 logos + 14 PureDarwin/Trenta icons, 4 procedural wallpapers, menu bar, floating dock, Files, Settings, About, Welcome; default UI font is an anti-aliased 16/32 px atlas generated from the bundled OFL **Inter** (8x16 bitmap for terminal/mono text) |
 | iig compatibility tool | Built from PureDarwin iig-tools |
 | `libfirehose_kernel.a` | Built from Apple libdispatch source |
-| Userspace / PID 1 / shell | Built as static Mach-O; running under Cheater in QEMU (boot 26; GUI smoke boot) |
+| Userspace / PID 1 / shell | Built as static Mach-O; running under Cheater in QEMU (boot 26; GUI smoke boot). Shell supports launching Cheater `.capp` bundles |
+| Cheater `.capp` app bundles | Spec + host packer/validator (`scripts/mkcapp.py`), static `/usr/bin/capp` utility and sample `/Applications/Hello.capp` staged in the rootfs; runs from `csh-cheater`/`capp run` (console apps; no GUI client protocol yet). See `docs/CAPP.md` |
 | UEFI bootloader | **Built** — `build/bootloader/BOOTX64.EFI` (PE32+ EFI) |
 | EFI system image | **Built** — `build/image/esp.img` (128 MB FAT16) |
-| Bootable UEFI ISO | **Built** — `build/image/cheater-os.iso` (46,989,312 bytes, ISO 9660 + Joliet, El Torito EFI entry from a 28 MB FAT16 ESP image; EFI-only) |
+| Bootable UEFI ISO | **Built** — `build/image/cheater-os.iso` (47,071,232 bytes, ISO 9660 + Joliet, El Torito EFI entry from a 28 MB FAT16 ESP image; EFI-only) |
 | ISO QEMU/OVMF boot | **PASS** — `make iso-smoke`: ISO booted from the optical drive to the PureDarwin-adapted Velocity desktop in 34.7 s (latest run); all serial markers and a 1280x800 screendump (`build/logs/iso-smoke-desktop.png`) verified. VirtualBox is not installed on this host, so a VirtualBox run is unperformed |
 | QEMU boot | **PASS** — real XNU mounts a multi-file CheaterFS ramdisk via mockfs, runs `cheater-init` (PID 1), `velocityd` and `csh-cheater`; `uname`, `ls`, `cat /etc/cheater-release`, `cheaterfetch`, `echo`, `pwd`, `help`, `exit` verified |
 | Display + input driver | **Built in kernel** (patch 0019) — `/dev/fb0` 1280x800 32-bit XRGB framebuffer and `/dev/input0` polled PS/2 keyboard/mouse |
 | Cheater Graphics + Velocity | **PASS in QEMU** — `velocityd` compositor adapting PureDarwin's interface: translucent menu bar, floating dock, right-aligned desktop icons, procedural Sunset/Lagoon/Dusk/Graphite wallpapers, Welcome/Terminal/Files/Settings/About windows, dragging, minimize/maximize, live toggles and wallpaper picker |
 | QEMU GUI smoke test | **PASS** — `python3 scripts/gui-smoke.py`, 25 screenshots and 45 checks in `build/logs/gui-*.png`, serial log `build/logs/qemu-gui-serial.log` |
-| Host tests | **PASS** — `make test` (Mach-O binaries, CRI assets, patch 0019, shell built-ins, `cheaterfetch`, CheaterFS archive, desktop archive contents, host preview, ISO catalog verification) |
+| Host tests | **PASS** — `make test` (Mach-O binaries, CRI assets, patch 0019, shell built-ins, `cheaterfetch`, `.capp` validation/launch, CheaterFS archive, desktop archive contents, host preview, ISO catalog verification) |
 | Release bundle | **Staged, upload blocked** — `make release` produces checksum-verified `dist/` assets; `make release-upload` needs `GH_TOKEN`/`GITHUB_TOKEN` (none on this host, so nothing published yet) |
 
 To package the current build for a GitHub Release, run `make release`; with a
 token that has `Contents: Read and write`, `GH_TOKEN=... make release-upload`
 pushes `master` if needed and creates/uploads the release assets.
+
+SF font and official Apple apps are deliberately **not** bundled or supported:
+Apple's San Francisco font and app bundles are proprietary, and the OS has no
+dyld/AppKit/HFS+ or network stack. The default font instead uses the already
+vendored OFL Inter, and Cheater `.capp` bundles package freestanding static
+Mach-O programs (`docs/CAPP.md`, `docs/DECISIONS.md` D-029/D-030).
 
 See `build/logs/qemu-boot26.out`, `build/logs/qemu-gui-serial.log`,
 `build/logs/gui-*.png`, `build/logs/qemu-iso-serial.log`,
@@ -99,8 +106,9 @@ make fetch        # clone only the pinned sources that are needed
 make toolchain    # build iig and prepare the compatibility SDK
 make kernel       # build the XNU kernel (incremental)
 make userspace    # build static Mach-O init, shell and cheaterfetch
-make graphics     # build cgfx software renderer and bitmap font
+make graphics     # build cgfx renderer, Inter glyph atlas and 8x16 mono font
 make desktop      # build velocityd and generate CRI assets
+make apps         # build capp utility and sample Hello.capp bundle
 make rootfs       # stage the root and pack the CheaterFS archive
 make bootloader   # build the GNU-EFI xnu-loader
 make image        # assemble the UEFI ESP image

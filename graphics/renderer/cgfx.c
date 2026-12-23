@@ -2,6 +2,7 @@
 #include "cgfx.h"
 #include <cheater/syscall.h>
 #include "../fonts/iso_font.h"
+#include "../fonts/font_atlas.h"
 
 /* Exact rounding division by 255 for 0..65025 without an integer divide. */
 static inline cheater_uint32_t
@@ -480,35 +481,115 @@ cgfx_line_alpha(cgfx_canvas *c, int x0, int y0, int x1, int y1,
     }
 }
 
-void
-cgfx_text_n(cgfx_canvas *c, int x, int y, const char *s, int n,
-            cheater_uint32_t color, int scale)
+/* ---- text: Inter UI atlas (from the bundled OFL font) and 8x16 mono ---- */
+
+static void
+bitmap_glyph_draw(cgfx_canvas *c, int gx, int y, unsigned char ch,
+                  cheater_uint32_t color, int scale, int alpha,
+                  int clipx, int clip_end, int use_clip)
 {
-    if (scale < 1) {
-        scale = 1;
-    }
-    for (int i = 0; i < n && s[i]; i++) {
-        unsigned char ch = (unsigned char)s[i];
-        const unsigned char *glyph = &cheater_font8x16[ch * CHEATER_FONT_H];
-        int gx = x + i * CHEATER_FONT_W * scale;
-        for (int row = 0; row < CHEATER_FONT_H; row++) {
-            unsigned char bits = glyph[row];
-            if (!bits) {
+    const unsigned char *glyph = &cheater_font8x16[ch * CHEATER_FONT_H];
+
+    for (int row = 0; row < CHEATER_FONT_H; row++) {
+        unsigned char bits = glyph[row];
+        if (!bits) {
+            continue;
+        }
+        for (int col = 0; col < CHEATER_FONT_W; col++) {
+            if (!(bits & (1u << col))) {
                 continue;
             }
-            for (int col = 0; col < CHEATER_FONT_W; col++) {
-                if (bits & (1u << col)) {
-                    int px = gx + col * scale;
-                    int py = y + row * scale;
-                    if (scale == 1) {
-                        cgfx_pixel(c, px, py, color);
+            int bx = gx + col * scale;
+            int by = y + row * scale;
+            if (use_clip && (bx + scale <= clipx || bx >= clip_end)) {
+                continue;
+            }
+            for (int sy = 0; sy < scale; sy++) {
+                int py = by + sy;
+                if (py < 0 || py >= c->h) {
+                    continue;
+                }
+                for (int sx = 0; sx < scale; sx++) {
+                    int px = bx + sx;
+                    if (px < 0 || px >= c->w) {
+                        continue;
+                    }
+                    if (use_clip && (px < clipx || px >= clip_end)) {
+                        continue;
+                    }
+                    if (alpha >= 255) {
+                        c->px[py * c->stride + px] = color & 0x00ffffffU;
                     } else {
-                        cgfx_fill(c, px, py, scale, scale, color);
+                        cgfx_blend_pixel(c, px, py, color, alpha);
                     }
                 }
             }
         }
     }
+}
+
+static void
+ui_text_n(cgfx_canvas *c, int x, int y, const char *s, int n,
+          cheater_uint32_t color, int scale, int alpha,
+          int clipx, int clip_end, int use_clip)
+{
+    const cgfx_font_atlas *fa;
+    int pen = x;
+
+    if (n <= 0 || alpha <= 0) {
+        return;
+    }
+    if (scale < 1) {
+        scale = 1;
+    }
+    fa = &cgfx_ui_fonts[scale >= 2 ? 1 : 0];
+    for (int i = 0; i < n && s[i]; i++) {
+        unsigned char ch = (unsigned char)s[i];
+        if (ch >= CGFX_UI_GLYPH_FIRST && ch <= CGFX_UI_GLYPH_LAST) {
+            const cgfx_glyph *g = &fa->glyphs[ch - CGFX_UI_GLYPH_FIRST];
+            if (g->w && g->h) {
+                int gx = pen + g->left;
+                int gy = y + g->top;
+                const unsigned char *src = fa->pixels + g->offset;
+                for (int row = 0; row < g->h; row++) {
+                    int py = gy + row;
+                    const unsigned char *srow = src + row * g->w;
+                    for (int col = 0; col < g->w; col++) {
+                        unsigned char cov = srow[col];
+                        int px;
+                        if (!cov) {
+                            continue;
+                        }
+                        px = gx + col;
+                        if (use_clip && (px < clipx || px >= clip_end)) {
+                            continue;
+                        }
+                        if (py < 0 || py >= c->h || px < 0 || px >= c->w) {
+                            continue;
+                        }
+                        int eff = div255((cheater_uint32_t)alpha * cov);
+                        if (eff >= 255) {
+                            c->px[py * c->stride + px] = color & 0x00ffffffU;
+                        } else if (eff > 0) {
+                            cgfx_blend_pixel(c, px, py, color, eff);
+                        }
+                    }
+                }
+            }
+            pen += g->advance;
+        } else {
+            bitmap_glyph_draw(c, pen, y, ch, color, scale, alpha,
+                              clipx, clip_end, use_clip);
+            pen += CHEATER_FONT_W * scale;
+        }
+    }
+}
+
+void
+cgfx_text_n(cgfx_canvas *c, int x, int y, const char *s, int n,
+            cheater_uint32_t color, int scale)
+{
+    ui_text_n(c, x, y, s, n, color, scale, 255, 0, c->w, 0);
 }
 
 void
@@ -522,82 +603,32 @@ void
 cgfx_text_alpha(cgfx_canvas *c, int x, int y, const char *s,
                 cheater_uint32_t color, int scale, int alpha)
 {
-    if (scale < 1) {
-        scale = 1;
+    if (alpha > 255) {
+        alpha = 255;
     }
-    for (int i = 0; s[i]; i++) {
-        unsigned char ch = (unsigned char)s[i];
-        const unsigned char *glyph = &cheater_font8x16[ch * CHEATER_FONT_H];
-        int gx = x + i * CHEATER_FONT_W * scale;
-        for (int row = 0; row < CHEATER_FONT_H; row++) {
-            unsigned char bits = glyph[row];
-            if (!bits) {
-                continue;
-            }
-            for (int col = 0; col < CHEATER_FONT_W; col++) {
-                if (bits & (1u << col)) {
-                    for (int sy = 0; sy < scale; sy++) {
-                        for (int sx = 0; sx < scale; sx++) {
-                            cgfx_blend_pixel(c, gx + col * scale + sx,
-                                             y + row * scale + sy,
-                                             color, alpha);
-                        }
-                    }
-                }
-            }
-        }
-    }
+    ui_text_n(c, x, y, s, (int)cheater_strlen(s), color, scale, alpha,
+              0, c->w, 0);
 }
 
 void
 cgfx_text_clip(cgfx_canvas *c, int x, int y, int clipx, int clipw,
                const char *s, cheater_uint32_t color, int scale)
 {
+    int clip_end = clipx + clipw;
     if (scale < 1) {
         scale = 1;
     }
-    int clip_end = clipx + clipw;
     if (clipx < 0) {
         clipx = 0;
     }
     if (clip_end > c->w) {
         clip_end = c->w;
     }
-    for (int i = 0; s[i]; i++) {
-        int gx = x + i * CHEATER_FONT_W * scale;
-        if (gx + CHEATER_FONT_W * scale <= clipx) {
-            continue;
-        }
-        if (gx >= clip_end) {
-            break;
-        }
-        unsigned char ch = (unsigned char)s[i];
-        const unsigned char *glyph = &cheater_font8x16[ch * CHEATER_FONT_H];
-        for (int row = 0; row < CHEATER_FONT_H; row++) {
-            unsigned char bits = glyph[row];
-            if (!bits) {
-                continue;
-            }
-            for (int col = 0; col < CHEATER_FONT_W; col++) {
-                if (!(bits & (1u << col))) {
-                    continue;
-                }
-                for (int sy = 0; sy < scale; sy++) {
-                    int py = y + (row * scale) + sy;
-                    if (py < 0 || py >= c->h) {
-                        continue;
-                    }
-                    cheater_uint32_t *line = c->px + py * c->stride;
-                    for (int sx = 0; sx < scale; sx++) {
-                        int px = gx + col * scale + sx;
-                        if (px >= clipx && px < clip_end) {
-                            line[px] = color & 0x00ffffffU;
-                        }
-                    }
-                }
-            }
-        }
+    if (clip_end <= clipx) {
+        return;
     }
+    ui_text_n(c, x, y, s, (int)cheater_strlen(s), color, scale, 255,
+              clipx, clip_end, 1);
 }
 
 void
@@ -610,6 +641,88 @@ cgfx_text_center(cgfx_canvas *c, int cx, int y, const char *s,
 
 int
 cgfx_text_width(const char *s, int scale)
+{
+    const cgfx_font_atlas *fa;
+    int w = 0;
+
+    if (scale < 1) {
+        scale = 1;
+    }
+    fa = &cgfx_ui_fonts[scale >= 2 ? 1 : 0];
+    for (int i = 0; s[i]; i++) {
+        unsigned char ch = (unsigned char)s[i];
+        if (ch >= CGFX_UI_GLYPH_FIRST && ch <= CGFX_UI_GLYPH_LAST) {
+            w += fa->glyphs[ch - CGFX_UI_GLYPH_FIRST].advance;
+        } else {
+            w += CHEATER_FONT_W * scale;
+        }
+    }
+    return w;
+}
+
+/* Terminal and other fixed-grid text keep the 8x16 bitmap face. */
+
+void
+cgfx_mono_text(cgfx_canvas *c, int x, int y, const char *s,
+               cheater_uint32_t color, int scale)
+{
+    int n = (int)cheater_strlen(s);
+    if (scale < 1) {
+        scale = 1;
+    }
+    for (int i = 0; i < n; i++) {
+        bitmap_glyph_draw(c, x + i * CHEATER_FONT_W * scale, y,
+                          (unsigned char)s[i], color, scale, 255,
+                          0, c->w, 0);
+    }
+}
+
+void
+cgfx_mono_text_alpha(cgfx_canvas *c, int x, int y, const char *s,
+                     cheater_uint32_t color, int scale, int alpha)
+{
+    int n = (int)cheater_strlen(s);
+    if (alpha > 255) {
+        alpha = 255;
+    }
+    if (scale < 1) {
+        scale = 1;
+    }
+    for (int i = 0; i < n; i++) {
+        bitmap_glyph_draw(c, x + i * CHEATER_FONT_W * scale, y,
+                          (unsigned char)s[i], color, scale, alpha,
+                          0, c->w, 0);
+    }
+}
+
+void
+cgfx_mono_text_clip(cgfx_canvas *c, int x, int y, int clipx, int clipw,
+                    const char *s, cheater_uint32_t color, int scale)
+{
+    int n = (int)cheater_strlen(s);
+    int clip_end = clipx + clipw;
+
+    if (scale < 1) {
+        scale = 1;
+    }
+    if (clipx < 0) {
+        clipx = 0;
+    }
+    if (clip_end > c->w) {
+        clip_end = c->w;
+    }
+    if (clip_end <= clipx) {
+        return;
+    }
+    for (int i = 0; i < n; i++) {
+        bitmap_glyph_draw(c, x + i * CHEATER_FONT_W * scale, y,
+                          (unsigned char)s[i], color, scale, 255,
+                          clipx, clip_end, 1);
+    }
+}
+
+int
+cgfx_mono_width(const char *s, int scale)
 {
     if (scale < 1) {
         scale = 1;

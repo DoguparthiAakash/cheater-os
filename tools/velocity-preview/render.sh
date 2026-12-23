@@ -14,6 +14,10 @@ if [ ! -f "$ROOT/build/assets/logo.cri" ] ||
     python3 "$ROOT/scripts/mkassets.py" --root "$ROOT" --out "$ROOT/build/assets" >/dev/null
 fi
 
+if [ ! -f "$ROOT/build/graphics/velocity_font.c" ]; then
+    bash "$ROOT/scripts/build-graphics.sh" >/dev/null
+fi
+
 SRCS=(
     "$ROOT/tools/velocity-preview/main.c"
     "$ROOT/desktop/velocity/window.c"
@@ -22,6 +26,7 @@ SRCS=(
     "$ROOT/desktop/velocity/apps.c"
     "$ROOT/desktop/velocity/format.c"
     "$ROOT/graphics/renderer/cgfx.c"
+    "$ROOT/build/graphics/velocity_font.c"
     "$ROOT/graphics/fonts/iso_font.c"
 )
 

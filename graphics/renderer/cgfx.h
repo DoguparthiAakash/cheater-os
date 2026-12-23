@@ -82,6 +82,14 @@ void cgfx_text_clip(cgfx_canvas *c, int x, int y, int clipx, int clipw,
 void cgfx_text_center(cgfx_canvas *c, int cx, int y, const char *s,
                       cheater_uint32_t color, int scale);
 int cgfx_text_width(const char *s, int scale);
+/* Fixed 8x16 bitmap-face variants for the terminal and other grid text. */
+void cgfx_mono_text(cgfx_canvas *c, int x, int y, const char *s,
+                    cheater_uint32_t color, int scale);
+void cgfx_mono_text_alpha(cgfx_canvas *c, int x, int y, const char *s,
+                          cheater_uint32_t color, int scale, int alpha);
+void cgfx_mono_text_clip(cgfx_canvas *c, int x, int y, int clipx, int clipw,
+                         const char *s, cheater_uint32_t color, int scale);
+int cgfx_mono_width(const char *s, int scale);
 void cgfx_fmt_long(char *buf, long v);
 void cgfx_fmt_2digit(char *buf, int v);
 

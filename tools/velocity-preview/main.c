@@ -107,15 +107,15 @@ static void
 fake_files(vel_window *w)
 {
     static const char *names[] = {
-        "bin", "dev", "etc", "proc", "root", "sbin", "system", "tmp",
-        "usr", "var", "cheater-release", "motd"
+        "Applications", "bin", "dev", "etc", "proc", "root", "sbin",
+        "system", "tmp", "usr", "var", "cheater-release", "motd"
     };
     w->files_count = (int)(sizeof(names) / sizeof(names[0]));
     for (int i = 0; i < w->files_count; i++) {
         snprintf(w->files_entries[i], VEL_FILES_NAME_LEN, "%s", names[i]);
         w->files_is_dir[i] = i < 10 ? 1 : 0;
     }
-    snprintf(w->files_status, sizeof(w->files_status), "12 items in /");
+    snprintf(w->files_status, sizeof(w->files_status), "13 items in /");
 }
 
 static void

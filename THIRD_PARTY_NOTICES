@@ -14,7 +14,7 @@ content is included.
 | GNU-EFI | rhboot/gnu-efi | BSD-3-Clause | `upstream/gnu-efi` |
 | PDACPIPlatform | PureDarwin/PDACPIPlatform | see upstream | `upstream/PDACPIPlatform` |
 | IOACPIFamily | PureDarwin/IOACPIFamily | see upstream | `upstream/IOACPIFamily` |
-| Inter | rsms/inter | OFL-1.1 | `assets/fonts/Inter.ttf` |
+| Inter | rsms/inter | OFL-1.1 | `assets/fonts/Inter.ttf`; default UI glyph atlas generated at build time into `build/graphics/velocity_font.c` |
 | JetBrains Mono | JetBrains/JetBrainsMono | OFL-1.1 | `assets/fonts/JetBrainsMono.ttf` |
 | PureDarwin desktop reference | PureDarwin/PureDarwin commit `58a6c90981a9ace630ec60970a965a95d08080dc` (`src/Userspace/`) | MPL-2.0 OR BSD-2-Clause (per-file notices) | interface adaptation in `desktop/velocity/`; reference files in `assets/puredarwin/` |
 | Trenta Icons (via PureDarwin) | Kevin Doyle (@KevDoy) for Trenta.io, `trenta-io/trenta-icons` commit `8100090c2228633de8d8bc37a11c3afcb6cbbcbe` | CC BY-SA 4.0 | SVG sources in `assets/puredarwin/icons/`; rasterised `icon-*.cri` |
@@ -50,6 +50,12 @@ content is included.
   relevant PureDarwin notice, licence, `gradients.js` and SVG icon sources
   from the pinned commit. PureDarwin's Hexley-derived `beak` artwork is not
   used; the Cheater mark is original branding.
+- **Inter font atlas.** The default Velocity UI font is rasterised at build
+  time from the OFL-1.1 `assets/fonts/Inter.ttf` into ASCII 16/32 px coverage
+  tables (`scripts/font2atlas.m` -> `build/graphics/velocity_font.c`). The
+  OFL permits embedding rendered glyphs; the generated file carries Inter's
+  copyright/licence notice and the font is listed above. Apple's San
+  Francisco font is not used or redistributed.
 - **Trenta icons.** The SVG icons under `assets/puredarwin/icons/` and the
   `icon-*.cri` images rasterised from them are from Trenta Icons by Kevin
   Doyle for Trenta.io via PureDarwin, under CC BY-SA 4.0. They are attributed
