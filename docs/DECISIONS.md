@@ -449,6 +449,12 @@ non-empty alpha coverage for every icon (16 px icons may have no fully opaque
 pixel). `THIRD_PARTY_NOTICES` and `assets/puredarwin/` carry the PureDarwin
 and Trenta notices.
 
+**Superseded by D-031:** Velocity's active icons and window controls now use
+the ISC-licensed Lucide pack. The PureDarwin/Trenta SVGs remain in
+`assets/puredarwin/icons/` only as attributed reference sources, and
+`make test` now checks the 20-asset set (3 logos + 14 Lucide UI icons + 3
+Lucide window controls).
+
 ## D-027 — PureDarwin geometry revisions, window placement and target substitutions
 
 **Decision:** Adopt concrete layout values in `velocity.h`/`window.c`:
@@ -525,11 +531,13 @@ already vendored under `assets/fonts/` (OFL-1.1) are the legal options if a
 vector UI font becomes default later, and any future app-image format must be
 a Cheater-native package of static Mach-O programs.
 
-**Consequence:** The desktop remains on the 8x16 bitmap font and its
-PureDarwin layout, and there is no App Store/Apple app download path.
-Requests to add SF or official Apple apps require the user to supply
-licence-compatible alternatives (e.g. Inter default) or a private,
-non-redistributed build; they are not part of the public release bundle.
+**Consequence:** At the time of this decision the desktop remained on the
+8x16 bitmap font and its PureDarwin layout, and there was no App Store/Apple
+app download path; D-030 later replaced the UI font with the bundled OFL
+Inter atlas (Apple SF remains excluded). Requests to add SF or official Apple
+apps require the user to supply licence-compatible alternatives (e.g. Inter
+default) or a private, non-redistributed build; they are not part of the
+public release bundle.
 
 
 ## D-030 — OFL Inter atlas as default UI font; Cheater `.capp` bundles
@@ -573,3 +581,41 @@ monospaced. `.capp` apps are console/static only for now; there is no store,
 network download, signing/sandbox or third-party GUI window protocol. Apple
 `.app`/`.dmg`, SF and official Apple apps remain unsupported and are not
 included in the repository, ISO or release assets.
+
+## D-031 — Lucide open-source icon pack for UI icons and window controls
+
+**Decision:** Vendor the open-source Lucide icon pack (ISC licence, with the
+upstream MIT notice for Feather-derived icons; release 1.96.0 at commit
+`92e9f3192b35c5ef10375626234e68bf29afde52`) under
+`assets/lucide/icons/` with its `LICENSE` and `ICON-CREDITS`. Velocity's
+active icon set now comes from 14 selected Lucide SVGs: Dock/desktop/Files
+tile icons (folder-open, square-terminal, settings, folder, hard-drive) are
+composed in `scripts/mkassets.py` as white Lucide glyphs on rounded gradient
+tiles; menu-bar, Files sidebar and Settings icons (search, volume-2, wifi,
+folder, hard-drive, palette, image, info) remain transparent glyph masks
+tinted by Velocity. Add three 12 px Lucide glyph masks (`x`, `minus`, `plus`)
+for the window controls and draw them centred inside the traffic-light
+circles in `render_window_frame` (focused windows get dark red/amber/green
+glyphs; inactive windows get subtle dark/light glyphs matching their
+circle). The assets are now 3 logos + 14 UI icons + 3 window controls = 20
+CRI1 files; the PureDarwin/Trenta SVGs remain under `assets/puredarwin/icons/`
+with their attribution but are no longer used by Velocity.
+
+**Why:** Official Apple icon artwork/icons are proprietary and cannot be
+redistributed in a public ISO/release; the project's no-proprietary-Apple-
+content rule rules out copying them. Lucide is a permissively licensed
+(ISC), actively maintained, vector icon pack that covers every Velocity slot
+including window controls, so all symbols can share one consistent stroke
+style and be rasterised at build time without adding a runtime SVG decoder.
+The previous Trenta/PureDarwin set was CC BY-SA 4.0 and lacked window-control
+glyphs (which were only procedural circles).
+
+**Consequence:** `scripts/mkassets.py` now reads `assets/lucide/icons/`; the
+`mkassets.py` host-tool build also handles a plain `clang` on PATH (falling
+back to `xcrun -find clang`). `scripts/build-rootfs.sh`, `scripts/test.sh`,
+`tools/velocity-preview/`, `desktop/velocity/main.c` and
+`tools/velocity-preview/main.c` stage/load the 20 CRIs, and the GUI/ISO/preview
+tests sample traffic-light fill pixels 5 px left of centre so they do not
+collide with the new Lucide close glyph. Lucide attribution is recorded in
+`assets/lucide/ICON-CREDITS` and `THIRD_PARTY_NOTICES`; no Apple icon artwork
+is included.

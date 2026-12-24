@@ -97,9 +97,10 @@ This file lists real, current limitations. It is not a wish list.
     present (roughly 12-20 fps during input repaints), and the first frame
     about 0.56 s while TCG warms up. That does not meet the 60 fps design
     target and has not been measured on native hardware or with a GPU.
-26. **CRI1 assets are uncompressed and font coverage is limited.** The 17
-    CRI1 assets (3 logos + 14 icons, ~0.33 MB total; wallpapers are procedural
-    and cached in memory) are raw pixels loaded entirely in memory. Default UI
+26. **CRI1 assets are uncompressed and font coverage is limited.** The 20
+    CRI1 assets (3 logos + 14 Lucide UI icons + 3 Lucide window controls,
+    ~0.35 MB total; wallpapers are procedural and cached in memory) are raw
+    pixels loaded entirely in memory. Default UI
     text now uses an anti-aliased atlas baked at build time from the OFL Inter
     font, but only ASCII 32..126 at two fixed pixel sizes (16 and 32 px line
     boxes); there is no runtime TTF rasterizer, kerning shaping or Unicode
@@ -169,8 +170,11 @@ This file lists real, current limitations. It is not a wish list.
     gradients and selected icons were reimplemented in C inside the static
     `velocityd`. PureDarwin's desktop reference is pinned at
     `58a6c90981a9ace630ec60970a965a95d08080dc`; its licence/notice files are
-    in `assets/puredarwin/`. The Trenta-derived icon SVGs and their rasterised
-    CRI forms are CC BY-SA 4.0 (see `THIRD_PARTY_NOTICES`).
+    in `assets/puredarwin/`. The older Trenta-derived icon SVGs are retained
+    there as CC BY-SA 4.0 reference sources but are no longer used by
+    Velocity; the active UI icon set and window-control glyphs come from the
+    ISC-licensed Lucide icon pack (`assets/lucide/`, D-031). Official Apple
+    icon artwork is not used.
 38. **Menu bar, status glyphs and Settings search are decorative.** The
     `Velocity`/app titles, search, battery, Wi-Fi and volume glyphs and the
     `Search settings` field draw only; there are no menus, Spotlight search,

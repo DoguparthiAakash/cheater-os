@@ -15,11 +15,14 @@ Two kinds of artwork are produced:
   * The Cheater leaping-cheater mark (assets/branding) is cropped and
     resampled with sips and stored as a white alpha mask so Velocity can tint
     it orange or white.
-  * The PureDarwin desktop icons (assets/puredarwin/icons, from PureDarwin's
-    Trenta icon set, CC BY-SA 4.0) are SVG files.  Velocity has no SVG
-    decoder, so they are rasterised on the macOS build host through AppKit
-    by build/tools/svg2png (scripts/svg2png.m), the RGBA PNG is decoded in
-    pure Python and packed as a CRI image.
+  * The Velocity UI icons come from the open-source Lucide icon pack
+    (assets/lucide/icons, ISC licence, pinned in assets/lucide/ICON-CREDITS).
+    Velocity has no SVG decoder, so they are rasterised on the macOS build
+    host through AppKit by build/tools/svg2png (scripts/svg2png.m), the RGBA
+    PNG is decoded in pure Python and packed as a CRI image.  Dock, desktop
+    and Files tile icons get a rounded gradient background with the white
+    Lucide glyph composited on top; menu-bar, sidebar, Settings and window
+    control icons stay transparent glyph masks tinted by Velocity.
 
 The desktop wallpapers are not assets: they are procedural ports of
 PureDarwin's DesktopPictures gradients (assets/puredarwin/gradients.js and
@@ -39,28 +42,40 @@ import zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOGO_SRC = "assets/branding/leaping-cheater-jaguar.png"
 LOGO_WIDTHS = (420, 220, 86)
-ICON_SRC_DIR = "assets/puredarwin/icons"
+ICON_SRC_DIR = "assets/lucide/icons"
 ICON_MAX = 64
 
-# (CRI basename, source SVG in assets/puredarwin/icons, square pixel size)
-# Sizes follow the slots in the PureDarwin-derived interface:
+# Rounded tile gradients (top RGB, bottom RGB) for full-colour icons.
+TILE_BLUE = (0x3B, 0x82, 0xF6, 0x25, 0x63, 0xEB)
+TILE_DARK = (0x3A, 0x3F, 0x46, 0x22, 0x26, 0x2B)
+TILE_SLATE = (0x64, 0x74, 0x8B, 0x47, 0x55, 0x69)
+TILE_FOLDER = (0x60, 0xA5, 0xFA, 0x3B, 0x82, 0xF6)
+TILE_TEAL = (0x14, 0xB8, 0xA6, 0x0F, 0x76, 0x6E)
+
+# (CRI basename, source SVG in assets/lucide/icons, square pixel size, tile)
+# tile is None for a transparent glyph mask, or a gradient tuple.  Sizes
+# follow the slots in the Velocity interface:
 #   48  Dock tiles           16  Menu bar and sidebar glyphs
 #   64  Desktop and Files icons         30  Settings tile glyphs
+#   12  Window controls (traffic-light glyphs)
 ICONS = (
-    ("icon-files-48", "dock-files.svg", 48),
-    ("icon-terminal-48", "dock-terminal.svg", 48),
-    ("icon-settings-48", "dock-settings.svg", 48),
-    ("icon-terminal-64", "dock-terminal.svg", 64),
-    ("icon-menu-search-16", "menu-search.svg", 16),
-    ("icon-menu-volume-16", "menu-volume.svg", 16),
-    ("icon-menu-wifi-16", "menu-wifi.svg", 16),
-    ("icon-folder-16", "finder-folder.svg", 16),
-    ("icon-volume-16", "finder-volume.svg", 16),
-    ("icon-folder-64", "finder-folder.svg", 64),
-    ("icon-volume-64", "finder-volume.svg", 64),
-    ("icon-pref-display-30", "pref-display.svg", 30),
-    ("icon-pref-locale-30", "pref-locale.svg", 30),
-    ("icon-pref-software-30", "pref-software.svg", 30),
+    ("icon-files-48", "folder-open.svg", 48, TILE_BLUE),
+    ("icon-terminal-48", "square-terminal.svg", 48, TILE_DARK),
+    ("icon-settings-48", "settings.svg", 48, TILE_SLATE),
+    ("icon-terminal-64", "square-terminal.svg", 64, TILE_DARK),
+    ("icon-folder-64", "folder.svg", 64, TILE_FOLDER),
+    ("icon-volume-64", "hard-drive.svg", 64, TILE_TEAL),
+    ("icon-menu-search-16", "search.svg", 16, None),
+    ("icon-menu-volume-16", "volume-2.svg", 16, None),
+    ("icon-menu-wifi-16", "wifi.svg", 16, None),
+    ("icon-folder-16", "folder.svg", 16, None),
+    ("icon-volume-16", "hard-drive.svg", 16, None),
+    ("icon-pref-display-30", "palette.svg", 30, None),
+    ("icon-pref-locale-30", "image.svg", 30, None),
+    ("icon-pref-software-30", "info.svg", 30, None),
+    ("icon-window-close-12", "x.svg", 12, None),
+    ("icon-window-minimize-12", "minus.svg", 12, None),
+    ("icon-window-zoom-12", "plus.svg", 12, None),
 )
 
 
@@ -255,44 +270,130 @@ def ensure_svg2png(root: str) -> str:
     if os.path.isfile(tool) and os.path.getmtime(tool) >= os.path.getmtime(src):
         return tool
     os.makedirs(out_dir, exist_ok=True)
-    cc = shutil.which("clang") or shutil.which("xcrun")
+    cc = shutil.which("clang")
     if cc is None:
-        raise RuntimeError("clang is required to build build/tools/svg2png (AppKit SVG rasteriser)")
-    cmd = [cc]
-    if os.path.basename(cc) == "xcrun":
-        cmd += ["-find", "clang"]
-    cc = subprocess.check_output(cmd, text=True).strip()
+        xcrun = shutil.which("xcrun")
+        if xcrun is None:
+            raise RuntimeError("clang is required to build build/tools/svg2png (AppKit SVG rasteriser)")
+        cc = subprocess.check_output([xcrun, "-find", "clang"], text=True).strip()
     subprocess.run([cc, "-O2", "-fobjc-arc", "-framework", "AppKit",
                     "-o", tool, src], check=True)
     return tool
 
 
-def make_icon(tool: str, svg_path: str, size: int, tmp: str, out: str) -> None:
-    png = os.path.join(tmp, os.path.basename(out) + ".png")
+def rasterize_svg(tool: str, svg_path: str, size: int, tmp: str,
+                  tag: str) -> bytearray:
+    png = os.path.join(tmp, tag + ".png")
     subprocess.run([tool, svg_path, png, str(size)], check=True,
                    stdout=subprocess.DEVNULL)
     w, h, rgba = decode_png(png)
     if (w, h) != (size, size):
         raise RuntimeError(f"{svg_path}: rasterised to {w}x{h}, expected {size}x{size}")
-    n = w * h
-    argb = [0] * n
+    return rgba
+
+
+def glyph_stats(rgba: bytearray, n: int) -> tuple[int, int]:
     covered = 0
     alpha_sum = 0
     for i in range(n):
-        j = i * 4
-        a = rgba[j + 3]
-        if a == 0:
-            continue
-        covered += 1
-        alpha_sum += a
-        argb[i] = (a << 24) | (rgba[j] << 16) | (rgba[j + 1] << 8) | rgba[j + 2]
-    # Dark symbolic icons rasterised at 16px are antialiased and may have no
-    # fully opaque pixel, so check coverage/alpha mass instead of a == 255.
-    if covered < max(4, n // 40) or alpha_sum < n * 16:
-        raise RuntimeError(f"{svg_path}: rasterised icon is empty (alpha mass {alpha_sum})")
-    write_cri(out, w, h, argb)
-    print(f"  {os.path.basename(out):<28} {w}x{h}  {n * 4 + 16} bytes  "
-          f"(from {os.path.basename(svg_path)}, {covered} px)")
+        a = rgba[i * 4 + 3]
+        if a:
+            covered += 1
+            alpha_sum += a
+    return covered, alpha_sum
+
+
+def rounded_rect_coverage(px: int, py: int, size: int, radius: int,
+                          samples: int = 4) -> int:
+    """Anti-aliased coverage (0..255) of a rounded square covering the icon."""
+    hits = 0
+    for sy in range(samples):
+        y = py + (sy + 0.5) / samples
+        if y < radius:
+            dy = radius - y
+        elif y > size - radius:
+            dy = y - (size - radius)
+        else:
+            dy = 0.0
+        for sx in range(samples):
+            x = px + (sx + 0.5) / samples
+            if x < radius:
+                dx = radius - x
+            elif x > size - radius:
+                dx = x - (size - radius)
+            else:
+                dx = 0.0
+            if dx * dx + dy * dy <= radius * radius:
+                hits += 1
+    return (hits * 255 + samples * samples // 2) // (samples * samples)
+
+
+def composite_tile(glyph: bytearray, gsize: int, size: int,
+                   tile: tuple[int, ...]) -> list[int]:
+    """Composite a white Lucide glyph over a rounded gradient tile."""
+    top = tile[:3]
+    bot = tile[3:]
+    ox = (size - gsize) // 2
+    oy = (size - gsize) // 2
+    radius = max(4, size * 11 // 48)
+    argb = [0] * (size * size)
+    for y in range(size):
+        t = y / (size - 1) if size > 1 else 0.0
+        tr = top[0] + (bot[0] - top[0]) * t
+        tg = top[1] + (bot[1] - top[1]) * t
+        tb = top[2] + (bot[2] - top[2]) * t
+        for x in range(size):
+            ta = rounded_rect_coverage(x, y, size, radius) / 255.0
+            ga = 0
+            gx, gy = x - ox, y - oy
+            if 0 <= gx < gsize and 0 <= gy < gsize:
+                ga = glyph[(gy * gsize + gx) * 4 + 3] / 255.0
+            oa = ga + ta * (1.0 - ga)
+            if oa <= 0.0:
+                continue
+            r = round((255.0 * ga + tr * ta * (1.0 - ga)) / oa)
+            g = round((255.0 * ga + tg * ta * (1.0 - ga)) / oa)
+            b = round((255.0 * ga + tb * ta * (1.0 - ga)) / oa)
+            a = round(oa * 255.0)
+            argb[y * size + x] = (a << 24) | (r << 16) | (g << 8) | b
+    return argb
+
+
+def make_icon(tool: str, svg_path: str, size: int, tile: tuple[int, ...] | None,
+              tmp: str, out: str) -> None:
+    name = os.path.basename(out)
+    if tile is None:
+        gsize = size
+        rgba = rasterize_svg(tool, svg_path, gsize, tmp, name)
+        n = gsize * gsize
+        covered, alpha_sum = glyph_stats(rgba, n)
+        # Symbolic icons rasterised at 12-16 px are antialiased and may have
+        # no fully opaque pixel, so check coverage/alpha mass instead of a==255.
+        if covered < max(4, n // 40) or alpha_sum < n * 8:
+            raise RuntimeError(f"{svg_path}: rasterised icon is empty "
+                               f"(alpha mass {alpha_sum})")
+        argb = [0] * n
+        for i in range(n):
+            j = i * 4
+            a = rgba[j + 3]
+            if a:
+                argb[i] = ((a << 24) | (rgba[j] << 16) |
+                           (rgba[j + 1] << 8) | rgba[j + 2])
+        style = "glyph mask"
+    else:
+        gsize = max(8, int(size * 0.60 + 0.5))
+        glyph = rasterize_svg(tool, svg_path, gsize, tmp, name + "-glyph")
+        n = gsize * gsize
+        covered, alpha_sum = glyph_stats(glyph, n)
+        if covered < max(4, n // 40) or alpha_sum < n * 8:
+            raise RuntimeError(f"{svg_path}: rasterised glyph is empty "
+                               f"(alpha mass {alpha_sum})")
+        argb = composite_tile(glyph, gsize, size, tile)
+        n = size * size
+        style = "tile"
+    write_cri(out, size, size, argb)
+    print(f"  {name:<28} {size}x{size}  {n * 4 + 16} bytes  "
+          f"({style}, from {os.path.basename(svg_path)}, {covered} px)")
 
 
 def main() -> int:
@@ -305,7 +406,7 @@ def main() -> int:
     src_root = args.src_root or args.root
     out_dir = args.out
     os.makedirs(out_dir, exist_ok=True)
-    print("Generating Velocity assets (CRI1, PureDarwin icons)")
+    print("Generating Velocity assets (CRI1, Lucide icons)")
     with tempfile.TemporaryDirectory(prefix="cheater-assets-") as tmp:
         logo = os.path.join(src_root, LOGO_SRC)
         if not os.path.isfile(logo):
@@ -317,10 +418,10 @@ def main() -> int:
             make_logo(tw, crop_path, cw, ch, tmp, os.path.join(out_dir, name))
 
         icon_dir = os.path.join(src_root, ICON_SRC_DIR)
-        missing = [svg for _, svg, _ in ICONS
+        missing = [svg for _, svg, _, _ in ICONS
                    if not os.path.isfile(os.path.join(icon_dir, svg))]
         if missing:
-            print("error: missing PureDarwin SVG sources: " + ", ".join(missing),
+            print("error: missing Lucide SVG sources: " + ", ".join(missing),
                   file=sys.stderr)
             return 1
         try:
@@ -328,10 +429,10 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001 - report the toolchain gap clearly
             print(f"error: cannot build svg2png: {exc}", file=sys.stderr)
             return 1
-        for name, svg, size in ICONS:
+        for name, svg, size, tile in ICONS:
             if size > ICON_MAX:
                 raise RuntimeError(f"{name}: size {size} > ICON_MAX")
-            make_icon(tool, os.path.join(icon_dir, svg), size, tmp,
+            make_icon(tool, os.path.join(icon_dir, svg), size, tile, tmp,
                       os.path.join(out_dir, name + ".cri"))
     # Remove the retired wallpaper CRI so stale assets cannot be staged.
     stale = os.path.join(out_dir, "wallpaper.cri")

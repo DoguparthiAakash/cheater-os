@@ -156,6 +156,7 @@ typedef struct {
     cgfx_image icon_folder16, icon_volume16;
     cgfx_image icon_folder64, icon_volume64;
     cgfx_image pref_display30, pref_locale30, pref_software30;
+    cgfx_image icon_window_close12, icon_window_minimize12, icon_window_zoom12;
 
     vel_window wins[VEL_MAX_WINDOWS];
     int top_z;

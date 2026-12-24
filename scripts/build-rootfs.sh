@@ -28,6 +28,7 @@ ASSET_LIST=(
     icon-menu-search-16.cri icon-menu-volume-16.cri icon-menu-wifi-16.cri
     icon-folder-16.cri icon-volume-16.cri
     icon-pref-display-30.cri icon-pref-locale-30.cri icon-pref-software-30.cri
+    icon-window-close-12.cri icon-window-minimize-12.cri icon-window-zoom-12.cri
 )
 for asset in "${ASSET_LIST[@]}"; do
     if [ ! -f "$ASSETS/$asset" ]; then

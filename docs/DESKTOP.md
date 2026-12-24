@@ -27,8 +27,9 @@ selected icons, reimplemented inside one freestanding process. See
 - `cheater-init` forks and execs `velocityd` before the serial `csh-cheater`
   shell. The shell stays usable on `/dev/console` while the desktop owns
   `/dev/fb0` and `/dev/input0`.
-- Seventeen CRI1 images (three Cheater logos and fourteen icons rasterised
-  from PureDarwin's SVG icon sources) are loaded from `/usr/share/velocity/`.
+- 20 CRI1 images (three Cheater logos, 14 Lucide UI icons and three Lucide
+  window-control glyphs rasterised from `assets/lucide/icons/`) are loaded
+  from `/usr/share/velocity/`.
   Wallpapers are **not** image assets: they are painted procedurally from the
   ported PureDarwin gradient definitions and cached in a 1280x800 buffer.
 
@@ -37,7 +38,7 @@ selected icons, reimplemented inside one freestanding process. See
 | File | Responsibility |
 |---|---|
 | `desktop/velocity/velocity.h` | state, window model, PureDarwin-derived metrics, shared hit-test geometry |
-| `desktop/velocity/main.c` | framebuffer/input open, 17 CRI loads, PS/2 key mapping, first-frame-before-ready loop |
+| `desktop/velocity/main.c` | framebuffer/input open, 20 CRI loads, PS/2 key mapping, first-frame-before-ready loop |
 | `desktop/velocity/window.c` | default bounds, focus/z-order, open/minimize/close/maximize, drag, mouse dispatch |
 | `desktop/velocity/render.c` | procedural wallpapers, menu bar, desktop icons, dock, window chrome, app drawing, cursor |
 | `desktop/velocity/terminal.c` | built-in terminal interpreter over real XNU syscalls |
@@ -59,20 +60,23 @@ Velocity modules into `velocityd` linked statically with `crt0.o`,
 /usr/share/velocity/logo.cri                 420x116  orange/white mark mask
 /usr/share/velocity/logo-220.cri             220x61   logo
 /usr/share/velocity/logo-86.cri              86x24    logo (menu bar/About tile)
-/usr/share/velocity/icon-files-48.cri        48x48    dock-files.svg
-/usr/share/velocity/icon-terminal-48.cri     48x48    dock-terminal.svg
-/usr/share/velocity/icon-settings-48.cri     48x48    dock-settings.svg
-/usr/share/velocity/icon-terminal-64.cri     64x64    desktop Terminal icon
-/usr/share/velocity/icon-folder-64.cri       64x64    Files folders, `..`
-/usr/share/velocity/icon-volume-64.cri       64x64    desktop Computer icon
-/usr/share/velocity/icon-menu-search-16.cri  16x16    menu bar / Settings search
-/usr/share/velocity/icon-menu-volume-16.cri  16x16    menu bar volume
-/usr/share/velocity/icon-menu-wifi-16.cri    16x16    menu bar Wi-Fi (decorative)
-/usr/share/velocity/icon-folder-16.cri       16x16    Files sidebar folders
-/usr/share/velocity/icon-volume-16.cri       16x16    Files sidebar Root
-/usr/share/velocity/icon-pref-display-30.cri 30x30    Settings Appearance tile
-/usr/share/velocity/icon-pref-locale-30.cri  30x30    Settings Desktop tile
-/usr/share/velocity/icon-pref-software-30.cri 30x30   Settings About tile
+/usr/share/velocity/icon-files-48.cri        48x48    Lucide folder-open tile (Dock Files)
+/usr/share/velocity/icon-terminal-48.cri     48x48    Lucide square-terminal tile (Dock Terminal)
+/usr/share/velocity/icon-settings-48.cri     48x48    Lucide settings tile (Dock Settings)
+/usr/share/velocity/icon-terminal-64.cri     64x64    Lucide square-terminal tile (desktop Terminal / .capp)
+/usr/share/velocity/icon-folder-64.cri       64x64    Lucide folder tile (Files folders, `..`)
+/usr/share/velocity/icon-volume-64.cri       64x64    Lucide hard-drive tile (desktop Computer)
+/usr/share/velocity/icon-menu-search-16.cri  16x16    Lucide search glyph (menu bar / Settings)
+/usr/share/velocity/icon-menu-volume-16.cri  16x16    Lucide volume-2 glyph (menu bar)
+/usr/share/velocity/icon-menu-wifi-16.cri    16x16    Lucide wifi glyph (menu bar, decorative)
+/usr/share/velocity/icon-folder-16.cri       16x16    Lucide folder glyph (Files sidebar)
+/usr/share/velocity/icon-volume-16.cri       16x16    Lucide hard-drive glyph (Files sidebar Root)
+/usr/share/velocity/icon-pref-display-30.cri 30x30    Lucide palette glyph (Settings Appearance)
+/usr/share/velocity/icon-pref-locale-30.cri  30x30    Lucide image glyph (Settings Desktop)
+/usr/share/velocity/icon-pref-software-30.cri 30x30   Lucide info glyph (Settings About)
+/usr/share/velocity/icon-window-close-12.cri 12x12    Lucide x glyph (close control)
+/usr/share/velocity/icon-window-minimize-12.cri 12x12 Lucide minus glyph (minimize control)
+/usr/share/velocity/icon-window-zoom-12.cri  12x12    Lucide plus glyph (zoom control)
 ```
 
 There is no `wallpaper.cri`. `scripts/mkassets.py` removes a stale one if it
@@ -83,14 +87,18 @@ at or below 32 MB (see D-022 and D-025).
 
 The three logo CRIs are cropped/resampled from
 `assets/branding/leaping-cheater-jaguar.png` with `sips` into a white alpha
-mask so they can be tinted Cheater orange or white. The fourteen icon CRIs are
-rasterised at build time from the vendored SVG sources in
-`assets/puredarwin/icons/` (from PureDarwin commit
-`58a6c90981a9ace630ec60970a965a95d08080dc`, originally Trenta icons by Kevin
-Doyle, CC BY-SA 4.0). Because cgfx has no SVG decoder, `scripts/mkassets.py`
-compiles `scripts/svg2png.m` into `build/tools/svg2png` with the host's clang
-and AppKit; it writes RGBA PNGs that the script decodes in pure Python and
-packs as CRI1.
+mask so they can be tinted Cheater orange or white. The 14 UI icon CRIs and
+3 window-control CRIs are rasterised at build time from the vendored Lucide
+SVGs in `assets/lucide/icons/` (ISC licence, release 1.96.0 at commit
+`92e9f3192b35c5ef10375626234e68bf29afde52`; see `assets/lucide/ICON-CREDITS`).
+Because cgfx has no SVG decoder, `scripts/mkassets.py` compiles
+`scripts/svg2png.m` into `build/tools/svg2png` with the host's clang and
+AppKit; it writes RGBA PNGs that the script decodes in pure Python and packs
+as CRI1. Dock/desktop/Files tiles are full-colour rounded gradient tiles with
+the white Lucide glyph composited on top; menu-bar, sidebar, Settings and
+window-control icons are transparent glyph masks tinted by Velocity. The older
+PureDarwin/Trenta SVGs remain in `assets/puredarwin/icons/` for provenance
+but are no longer part of the active icon set (D-031).
 
 ## Layout (1280x800 reference)
 
@@ -103,7 +111,7 @@ Coordinates are derived from the helpers in `velocity.h` and the defaults in
 | Desktop icons | Right-aligned cell grid: grid `x=10, y=30, w=1260, h=691`, cell 100x104, 6 rows at 800 px. Slots fill top-to-bottom, then right-to-left: at 1280x800 all three sit in the rightmost column at cell `x=1170`, `y=30 / 134 / 238`; the 64x64 tile is at `x=1188`, `y=cell+4`; the label is centred at `y=cell+76` (`Computer`, `Terminal`, `Cheater OS`, white with a 1 px dark shadow). Clicking a cell acts on its icon; the whole cell is the hit area. |
 | Dock | Floating translucent bar `239x63` at `x=(sw-239)/2=520`, `y=sh-6-63=731`, radius 16, with an 8-layer drop shadow; sits above windows. Items at `y=738`, 48x48: Files `x=529`, Terminal `x=583`, Settings `x=637`, 5 px separator `x=691`, About `x=702`. Icons are the 48 px CRIs; About is an orange rounded tile with the white logo. Hovering magnifies the tile by 12% and lifts it 6 px and shows a 30 px tooltip (`bx` centred on the item at `y=699`, white alpha 235 with shadow, dark text). Open apps show a 4x4 running dot at `(item.x + item.w/2 - 2, item.y - 5)`. Clicking opens/raises the app; hit testing accepts `item.x ± 3` inside the bar. |
 | Cursor | 24x20 arrow at `(mouse_x, mouse_y)`; fill `#FAF8F4`, outline `#101216`. The fill colour is used by the smoke test to read back the pointer position. |
-| Window frame | Title bar height 34, rounded 10 px outer corners, soft shadow, 1 px border. Dark windows (Terminal only): focused title gradient `#303236 -> #2A2C2F` with `#17191B` bottom line, inactive `#27292C -> #232528`; border `#141618`; title light. Light windows (Welcome, Files, Settings, About): focused `#FAF8F6 -> #EDEAE6`, inactive flat `#ECE9E6`, bottom line `#D8D3CE`; border focused `#BDB7B1`, inactive `#D2CDC8`; title dark. Title is centred bold and truncated at 90 px margins. Traffic lights: radius 6 circles centred at local `(22, 17)`, `(46, 17)`, `(70, 17)`; focused red `#FF5F57`, yellow `#FEBC2E`, green `#28C840`; inactive `#C9C6C2` on light windows, `#4A4D52` on dark. Hit zones cover the full titlebar height for local `x` 10-34 (close), 34-58 (minimize), 58-82 (maximize/restore); elsewhere the title bar focuses and starts a drag. |
+| Window frame | Title bar height 34, rounded 10 px outer corners, soft shadow, 1 px border. Dark windows (Terminal only): focused title gradient `#303236 -> #2A2C2F` with `#17191B` bottom line, inactive `#27292C -> #232528`; border `#141618`; title light. Light windows (Welcome, Files, Settings, About): focused `#FAF8F6 -> #EDEAE6`, inactive flat `#ECE9E6`, bottom line `#D8D3CE`; border focused `#BDB7B1`, inactive `#D2CDC8`; title dark. Title is centred bold and truncated at 90 px margins. Traffic lights: radius 6 circles centred at local `(22, 17)`, `(46, 17)`, `(70, 17)`; focused red `#FF5F57`, yellow `#FEBC2E`, green `#28C840`; inactive `#C9C6C2` on light windows, `#4A4D52` on dark. Each circle carries a 12 px Lucide glyph mask from the icon pack: `x` (close), `minus` (minimize) and `plus` (zoom). Focused glyphs are dark red `#5A120D`, amber `#5E3A00` and green `#0D4A15`; inactive glyphs use a subtle darker/lighter tint (`#9B9895` on light, `#2A2C2F` on dark). Tests sample the circle fill 5 px left of centre so the glyph does not affect colour checks. Hit zones cover the full titlebar height for local `x` 10-34 (close), 34-58 (minimize), 58-82 (maximize/restore); elsewhere the title bar focuses and starts a drag. |
 | Welcome | Default `(44, 88, 520, 400)`. Orange 220 px logo, `Cheater OS` (scale 2 bold), `Engineered for Speed.` in orange, a four-row card (Kernel, Platform, Display, Desktop) and three capsule buttons at `y=w.h-44=356` relative: `Open Terminal` (`x=54..206`), `About Cheater OS` (`216..368`), `Files` (`378..466`). |
 | Terminal | Default `(580, 348, 672, 372)`, focused at startup, placed below the desktop-icon column. Prompt `cheater:/$ `, 80-column text area, 18 visible rows, scrollback up to 200 lines, input line at `h-24` with orange cursor (filled when focused, hollow otherwise). |
 | Files | Default `(260, 78, 760, 600)`. Sidebar `PLACES`: Root `/`, System `/etc`, Programs `/bin`, Utilities `/usr/bin`, Velocity `/usr/share/velocity`. Toolbar with back chevron (parent), disabled forward chevron and current path title. Grid `5 cols x 4 rows = 20 entries` at this size. |
@@ -263,12 +271,13 @@ screendump and resends any remaining delta (D-021).
 
 ## Verification
 
-`make desktop` builds `velocityd` and all 17 CRI assets. `make test` checks:
+`make desktop` builds `velocityd` and all 20 CRI assets. `make test` checks:
 
-- the 17 asset files exist with the expected names/dimensions, no
-  `wallpaper.cri` is present, logos carry populated alpha and every icon has
-  non-empty alpha coverage;
-- the root archive contains `/usr/bin/velocityd` and all 17 CRIs at
+- the 20 asset files exist with the expected names/dimensions, the 14
+  Lucide SVG sources and ISC licence are present, no `wallpaper.cri` is
+  present, logos carry populated alpha and every icon has non-empty alpha
+  coverage;
+- the root archive contains `/usr/bin/velocityd` and all 20 CRIs at
   `/usr/share/velocity/` (and no `wallpaper.cri`);
 - `tools/velocity-preview/render.sh` renders twelve host scenarios: `start`,
   `terminal`, `files`, `settings`, `settings_appearance`, `settings_wallpaper`,
@@ -314,6 +323,10 @@ been exercised.
   bytes. JetBrains Mono is vendored but unused; San Francisco is not used.
 - PureDarwin's Hexley-derived `beak` logo is not used. Cheater's own mark is
   used in the menu bar, Welcome/About/Settings banner and About dock tile.
+- The UI icons and window-control glyphs come from the ISC-licensed Lucide
+  icon pack (MIT notice for Feather-derived icons; D-031). Official Apple icon artwork is proprietary and is not
+  copied or shipped; the older CC BY-SA 4.0 Trenta/PureDarwin SVGs are kept
+  only as attributed reference sources.
 - The accent colour is Cheater orange (`#F26B1D`, highlight `#FF8A3D`) rather
   than PureDarwin blue.
 - Desktop picture assets are not shipped as CRI/PNG; procedural generation

@@ -24,7 +24,8 @@ if [ ! -x "$BIN/csh-cheater" ]; then
     bash "$ROOT/scripts/build-userspace.sh" >/dev/null
 fi
 if [ ! -x "$BIN/velocityd" ] || [ ! -f "$ROOT/build/assets/icon-files-48.cri" ] ||
-   [ ! -f "$ROOT/build/assets/icon-pref-software-30.cri" ]; then
+   [ ! -f "$ROOT/build/assets/icon-pref-software-30.cri" ] ||
+   [ ! -f "$ROOT/build/assets/icon-window-close-12.cri" ]; then
     echo "Velocity desktop or assets missing; building them."
     bash "$ROOT/scripts/build-desktop.sh" >/dev/null
 fi
@@ -68,7 +69,24 @@ expect = {
     "icon-pref-display-30.cri": (30, 30),
     "icon-pref-locale-30.cri": (30, 30),
     "icon-pref-software-30.cri": (30, 30),
+    "icon-window-close-12.cri": (12, 12),
+    "icon-window-minimize-12.cri": (12, 12),
+    "icon-window-zoom-12.cri": (12, 12),
 }
+for svg in ("folder-open.svg", "square-terminal.svg", "settings.svg",
+            "folder.svg", "hard-drive.svg", "search.svg", "volume-2.svg",
+            "wifi.svg", "palette.svg", "image.svg", "info.svg", "x.svg",
+            "minus.svg", "plus.svg"):
+    assert os.path.isfile(os.path.join(root, "assets", "lucide", "icons", svg)), \
+        f"missing Lucide source icons/{svg}"
+license_text = open(os.path.join(root, "assets", "lucide", "LICENSE")).read()
+assert "ISC License" in license_text and "Lucide Icons and Contributors" in license_text, \
+    "Lucide LICENSE is missing or not ISC"
+assert "The MIT License (MIT)" in license_text and "Cole Bemis" in license_text, \
+    "Lucide LICENSE is missing the Feather-derived MIT notice"
+notices_text = open(os.path.join(root, "THIRD_PARTY_NOTICES")).read()
+assert "Lucide Icons" in notices_text and "Cole Bemis" in notices_text, \
+    "THIRD_PARTY_NOTICES is missing the Lucide ISC/MIT notice"
 assert not os.path.exists(os.path.join(assets, "wallpaper.cri")), \
     "stale wallpaper.cri is present (wallpapers are procedural)"
 found = sorted(n for n in os.listdir(assets) if n.endswith(".cri"))
@@ -98,7 +116,7 @@ for name in ("logo-220.cri", "logo-86.cri"):
     assert abs(h / w - aspect) < 0.03, f"{name}: aspect {h/w:.3f} vs {aspect:.3f}"
 PY
 then
-    echo "[pass] CRI assets (3 logos + 14 PureDarwin icons, no wallpaper.cri)"
+    echo "[pass] CRI assets (3 logos + 14 Lucide UI icons + 3 Lucide window controls, no wallpaper.cri)"
 else
     echo "[fail] CRI assets"
     fail=1
@@ -269,7 +287,8 @@ echo
 echo "-- rootfs archive with Velocity --"
 if [ ! -f "$ROOT/build/mockfs.img" ] || [ ! -f "$ROOT/build/rootfs/usr/bin/velocityd" ] ||
    [ ! -x "$ROOT/build/rootfs/usr/bin/capp" ] ||
-   [ ! -f "$ROOT/build/rootfs/Applications/Hello.capp/Info.capp" ]; then
+   [ ! -f "$ROOT/build/rootfs/Applications/Hello.capp/Info.capp" ] ||
+   [ ! -f "$ROOT/build/rootfs/usr/share/velocity/icon-window-close-12.cri" ]; then
     echo "Staged rootfs missing or stale; running build-rootfs.sh without HFS image."
     SKIP_IMAGE=1 bash "$ROOT/scripts/build-rootfs.sh" >/dev/null
 fi
@@ -292,7 +311,9 @@ icon_assets = ["logo.cri", "logo-220.cri", "logo-86.cri",
                "icon-menu-search-16.cri", "icon-menu-volume-16.cri", "icon-menu-wifi-16.cri",
                "icon-folder-16.cri", "icon-volume-16.cri",
                "icon-pref-display-30.cri", "icon-pref-locale-30.cri",
-               "icon-pref-software-30.cri"]
+               "icon-pref-software-30.cri",
+               "icon-window-close-12.cri", "icon-window-minimize-12.cri",
+               "icon-window-zoom-12.cri"]
 for name in ["/usr/bin/velocityd"] + ["/usr/share/velocity/" + a for a in icon_assets]:
     assert name in entries and entries[name][2] == 1, f"{name} missing from archive"
 for name in icon_assets:
@@ -350,12 +371,22 @@ assert bodies["start"] != bodies["start_dock"], "dock hover differs from start"
 assert bodies["settings"] != bodies["settings_appearance"], "settings pane differs"
 assert bodies["settings_wallpaper"] != bodies["settings"], "wallpaper pane differs"
 assert px("start", 900, 365) == (47, 49, 52), px("start", 900, 365)
-assert px("start", 602, 365) == (255, 95, 87), px("start", 602, 365)
+# Traffic-light samples sit 5 px left of centre so they read the circle fill
+# rather than the Lucide close glyph drawn in the middle.
+assert px("start", 597, 365) == (255, 95, 87), px("start", 597, 365)
+assert px("start", 61, 105) == (201, 198, 194), px("start", 61, 105)
 assert px("start", 300, 700) == (240, 181, 131), px("start", 300, 700)
 assert px("settings_wallpaper", 548, 275) == (242, 107, 29), \
     px("settings_wallpaper", 548, 275)
 assert px("files", 270, 640) == (232, 230, 230), px("files", 270, 640)
-assert px("files", 282, 95) == (255, 95, 87), px("files", 282, 95)
+assert px("files", 277, 95) == (255, 95, 87), px("files", 277, 95)
+# Window-control glyphs are visible at the traffic-light centres: each centre
+# is darker than its circle fill (close, minimize and zoom over red/amber/green).
+for cx, fill in ((602, (255, 95, 87)), (626, (254, 188, 46)),
+                 (650, (40, 200, 64))):
+    centre = px("start", cx, 365)
+    assert sum(centre) < sum(fill), (cx, centre, fill)
+assert sum(px("start", 66, 105)) < sum((201, 198, 194)), px("start", 66, 105)
 PY
 then
     echo "[pass] host preview renders all desktop scenarios"

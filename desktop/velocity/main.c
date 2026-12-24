@@ -26,6 +26,9 @@ static cheater_uint32_t icon_menu_volume16_buf[16 * 16];
 static cheater_uint32_t pref_display30_buf[30 * 30];
 static cheater_uint32_t pref_locale30_buf[30 * 30];
 static cheater_uint32_t pref_software30_buf[30 * 30];
+static cheater_uint32_t icon_window_close12_buf[12 * 12];
+static cheater_uint32_t icon_window_minimize12_buf[12 * 12];
+static cheater_uint32_t icon_window_zoom12_buf[12 * 12];
 
 static void
 err(const char *s)
@@ -125,6 +128,9 @@ vel_load_assets(velocity_state *s)
         { "icon-pref-display-30.cri", pref_display30_buf, 30 * 30, &s->pref_display30 },
         { "icon-pref-locale-30.cri", pref_locale30_buf, 30 * 30, &s->pref_locale30 },
         { "icon-pref-software-30.cri", pref_software30_buf, 30 * 30, &s->pref_software30 },
+        { "icon-window-close-12.cri", icon_window_close12_buf, 12 * 12, &s->icon_window_close12 },
+        { "icon-window-minimize-12.cri", icon_window_minimize12_buf, 12 * 12, &s->icon_window_minimize12 },
+        { "icon-window-zoom-12.cri", icon_window_zoom12_buf, 12 * 12, &s->icon_window_zoom12 },
     };
 
     for (unsigned i = 0; i < sizeof(assets) / sizeof(assets[0]); i++) {

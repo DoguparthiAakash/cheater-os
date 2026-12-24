@@ -746,7 +746,6 @@ render_window_frame(velocity_state *s, vel_window *w, int idx,
     cheater_uint32_t base = window_base_color(w->kind);
     cheater_uint32_t top_col, bot_col, line_col, title_col;
 
-    (void)s;
     (void)idx;
 
     cgfx_shadow(c, w->x, w->y, w->w, w->h, 10, focused ? 8 : 6,
@@ -788,6 +787,29 @@ render_window_frame(velocity_state *s, vel_window *w, int idx,
         cgfx_circle(c, w->x + 22, cy, 6, cr);
         cgfx_circle(c, w->x + 46, cy, 6, cyel);
         cgfx_circle(c, w->x + 70, cy, 6, cg);
+        /* Lucide glyphs inside the traffic lights (window controls). */
+        cheater_uint32_t gr, gyel, gg;
+        if (focused) {
+            gr = 0x5A120D;
+            gyel = 0x5E3A00;
+            gg = 0x0D4A15;
+        } else if (dark) {
+            gr = gyel = gg = 0x2A2C2F;
+        } else {
+            gr = gyel = gg = 0x9B9895;
+        }
+        if (s->icon_window_close12.px) {
+            cgfx_draw_image_tint(c, &s->icon_window_close12,
+                                 w->x + 22 - 6, cy - 6, 12, 12, 255, gr);
+        }
+        if (s->icon_window_minimize12.px) {
+            cgfx_draw_image_tint(c, &s->icon_window_minimize12,
+                                 w->x + 46 - 6, cy - 6, 12, 12, 255, gyel);
+        }
+        if (s->icon_window_zoom12.px) {
+            cgfx_draw_image_tint(c, &s->icon_window_zoom12,
+                                 w->x + 70 - 6, cy - 6, 12, 12, 255, gg);
+        }
     }
 
     window_title(w, title, sizeof(title));
@@ -1027,12 +1049,12 @@ render_files(velocity_state *s, vel_window *w, cgfx_canvas *c, int focused)
         }
         if (i == 0) {
             if (s->icon_volume16.px) {
-                cgfx_draw_image(c, &s->icon_volume16, gx + 8, gy + 3, 16, 16,
-                                255);
+                cgfx_draw_image_tint(c, &s->icon_volume16, gx + 8, gy + 3,
+                                     16, 16, 255, COL_TEXT2);
             }
         } else if (s->icon_folder16.px) {
-            cgfx_draw_image(c, &s->icon_folder16, gx + 8, gy + 3, 16, 16,
-                            255);
+            cgfx_draw_image_tint(c, &s->icon_folder16, gx + 8, gy + 3,
+                                 16, 16, 255, COL_TEXT2);
         }
         cgfx_text(c, gx + 31, gy + 3, files_sidebar_labels[i], COL_TEXT, 1);
     }
@@ -1316,8 +1338,8 @@ render_settings(velocity_state *s, vel_window *w, cgfx_canvas *c, int focused)
                 int gx = bx + r.x, gy = by + r.y;
                 draw_card(c, gx, gy, r.w, r.h);
                 if (icons[i]->px) {
-                    cgfx_draw_image(c, icons[i], gx + 12, gy + 15, 30, 30,
-                                    255);
+                    cgfx_draw_image_tint(c, icons[i], gx + 12, gy + 15,
+                                         30, 30, 255, CGFX_ORANGE);
                 }
                 text_bold(c, gx + 52, gy + 14, t_title[i], COL_TEXT, 1);
                 cgfx_text(c, gx + 52, gy + 32, t_sub[i], COL_TEXT3, 1);

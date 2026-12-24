@@ -900,7 +900,117 @@ prompts disabled`; `git credential-osxkeychain get` returns no entry and
 `GET /repos/DoguparthiAakash/cheater-os/releases` returns an empty list, so
 no release exists on GitHub yet. No upload was attempted without credentials.
 
-## SF font / Apple app image request — not implemented (blocked / refused)
+## 2026-12-23 — Inter default UI font and Cheater `.capp` bundles
+
+Implemented the OFL Inter default UI atlas (`scripts/font2atlas.m`,
+`graphics/fonts/font_atlas.h`, `build/graphics/velocity_font.c`) and the
+Cheater `.capp` manifest/bundle tooling (`scripts/mkcapp.py`,
+`userspace/capp/capp.c`, sample `Hello.capp`). Details are in `docs/CAPP.md`,
+`docs/GRAPHICS.md` and D-030. These changes were committed in `6184c78`.
+
+Commands and results:
+
+```sh
+make test
+make rootfs image iso
+python3 scripts/iso-smoke.py
+python3 scripts/gui-smoke.py
+```
+
+- `make test`: **PASS**, all 16 `[pass]` groups (`build/logs/test-inter-capp.log`).
+- `make rootfs image iso`: **PASS**; ISO was 47,071,232 bytes
+  (22,984 x 2048-byte sectors) at that build.
+- `python3 scripts/iso-smoke.py`: **PASS**, ISO booted to the Velocity desktop
+  in **33.7 s**; serial markers and the 1280x800 screendump passed
+  (`build/logs/iso-smoke-inter-capp.log`).
+- `python3 scripts/gui-smoke.py`: **PASS**, 25 screenshots and 45 `[ok]`
+  checks; boot + desktop ready in **34.8 s**
+  (`build/logs/gui-smoke-inter-capp.log`).
+
+## 2026-12-24 — Lucide open-source icon pack and window controls (D-031)
+
+Replaced Velocity's active PureDarwin/Trenta icon set with the ISC-licensed
+**Lucide** icon pack, pinned to release `1.96.0` at commit
+`92e9f3192b35c5ef10375626234e68bf29afde52` (`assets/lucide/icons/`,
+`LICENSE`, `ICON-CREDITS`). Official Apple icons were not used because they
+are proprietary and not redistributable.
+
+- 14 Lucide SVGs supply 20 CRI1 assets: 3 Cheater logos + 14 UI icons + 3
+  window controls (`x`, `minus`, `plus` at 12x12). Total CRI size is
+  351,584 bytes.
+- `scripts/mkassets.py` composes full-colour rounded gradient tiles with a
+  white Lucide glyph for the 48 px Dock and 64 px desktop/Files icons; menu
+  bar, Files sidebar, Settings (30 px) and window-control icons remain
+  transparent glyph masks tinted by Velocity. `scripts/svg2png.m` was updated
+  to describe the Lucide source.
+- `render.c` draws 12x12 Lucide glyphs inside the traffic-light circles:
+  dark red/amber/green on focused windows and subtle inactive tints
+  (`#9B9895` on light windows, `#2A2C2F` on dark); Files sidebar glyphs are
+  tinted gray and Settings tiles orange.
+- Tests now check the 14 Lucide SVG sources and ISC licence, the 20-asset CRI
+  set, the 20 rootfs assets, preview traffic-light centre glyph pixels, and
+  verify the window controls on the real QEMU framebuffer. Pixel probes sample
+  circle fill 5 px left of centre so they do not collide with the glyph.
+- `tools/velocity-preview/render.sh`, `desktop/velocity/main.c`,
+  `tools/velocity-preview/main.c` and `scripts/build-rootfs.sh` load/stage the
+  three new window-control CRIs.
+
+Commands and results:
+
+```sh
+make desktop
+make test
+make rootfs image iso
+python3 scripts/iso-smoke.py
+python3 scripts/gui-smoke.py
+```
+
+- `make desktop`: **PASS**; 20 CRI assets generated
+  (`build/logs/desktop-lucide.log`).
+- `make test`: **PASS**, all 16 `[pass]` groups, including Lucide sources,
+  ISC licence, 20-CRI asset set, rootfs contents and host preview glyph checks
+  (`build/logs/test-lucide.log`).
+- `make rootfs image iso`: **PASS**; `build/mockfs.img` is 614,400 bytes
+  (33 files, 17 dirs) and `build/image/cheater-os.iso` is **47,075,328 bytes
+  (22,986 x 2048)**.
+- `python3 scripts/iso-smoke.py`: **PASS**, ISO booted to the Velocity desktop
+  in **53.7 s** (slower host run; earlier 33.7-34.7 s); all serial markers and
+  the 1280x800 screendump passed (`build/logs/iso-smoke-lucide.log`,
+  `build/logs/iso-smoke-desktop.png`).
+- `python3 scripts/gui-smoke.py`: **PASS**, 25 screenshots and 45 `[ok]`
+  checks; boot + desktop ready in **36.5 s**
+  (`build/logs/gui-smoke-lucide.log`).
+- Host previews (`build/preview/start.png`, `files.png`, `settings.png`) and
+  QEMU captures (`build/logs/iso-smoke-desktop.png`,
+  `build/logs/gui-05-files-root.png`, `build/logs/gui-13-settings.png`) were
+  inspected visually: Lucide tile icons, tinted sidebar/Settings glyphs and
+  close/minimize/zoom glyphs render correctly.
+- Python compile checks and `git diff --check` passed. VirtualBox remains
+  uninstalled/unperformed.
+
+### Release bundle refresh (2026-12-24)
+
+```sh
+python3 scripts/package-release.py --force
+(cd dist && shasum -a 256 -c SHA256SUMS.txt)
+python3 scripts/github-release.py --dry-run
+```
+
+Result: **PASS** for packaging, checksums and dry run; **BLOCKED** for upload
+(no `GH_TOKEN`/`GITHUB_TOKEN` on the host). The refreshed `dist/` has 11
+files totalling **75,876,876 bytes**; the ISO is 47,075,328 bytes and
+`mockfs.img` is 614,400 bytes. `shasum -a 256 -c SHA256SUMS.txt` reported `OK`
+for every checksummed file. The dry run printed the 11 planned uploads for tag
+`v0.1.0` and noted that nothing was uploaded. The regenerated
+`THIRD_PARTY_NOTICES` includes the full Lucide ISC/MIT licence text and the
+release notes describe the 20 CRI assets, OFL Inter font and Lucide icons.
+Upload still requires a token with `Contents: Read and write`.
+
+## SF font / Apple app image request — not implemented (blocked / refused; superseded by D-030/D-031)
+
+*Superseded: the default UI font is now the OFL Inter atlas and the active UI
+icons plus window controls are ISC-licensed Lucide (D-030, D-031). Apple SF
+and official Apple icon/app artwork remain excluded.*
 
 - **San Francisco default font:** not added. `/System/Library/Fonts/SFNS.ttf`
   (8.3 MB) is a proprietary Apple font; copying it or rendering its glyphs

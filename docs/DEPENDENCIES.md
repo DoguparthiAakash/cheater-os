@@ -25,8 +25,9 @@ only the Python 3 standard library; `hdiutil` (built into macOS) creates the
 FAT16 ESP images. No `xorriso`, `mkisofs`, `genisoimage` or `mtools` package
 is needed. The desktop asset step compiles `scripts/svg2png.m` (bundled with
 the repo) into `build/tools/svg2png` using the host Command Line Tools clang
-and the macOS **AppKit** framework to rasterise the fourteen vendored
-PureDarwin/Trenta SVG icons; `sips` (macOS) crops and resizes the Cheater logo
+and the macOS **AppKit** framework to rasterise the fourteen UI icons and
+three window-control icons from the vendored ISC-licensed Lucide SVG pack;
+`sips` (macOS) crops and resizes the Cheater logo
 mask. `scripts/test.sh` runs the host preview with the Inter atlas and the bundled
 8x16 mono bitmap font and does not need numpy/PIL. `scripts/font2atlas.m` is
 compiled against host Foundation/CoreText/CoreGraphics (Command Line Tools
@@ -80,9 +81,18 @@ and a later phase can enable them without guessing revisions.
 - **MPL-2.0 OR BSD-2-Clause**: PureDarwin desktop reference
   (`assets/puredarwin/PUREDARWIN_LICENSE.txt`, `PUREDARWIN-NOTICE`,
   `gradients.js`); Cheater's C adaptation is in `desktop/velocity/`.
+- **ISC / MIT**: Lucide Icons 1.96.0 (commit
+  `92e9f3192b35c5ef10375626234e68bf29afde52`), used for Velocity's active UI
+  icon set and window-control glyphs (`assets/lucide/icons/*.svg`,
+  `assets/lucide/LICENSE`, `assets/lucide/ICON-CREDITS`); the ISC licence
+  covers Lucide, and the upstream MIT notice covers icons derived from
+  Feather (Copyright (c) 2013-present Cole Bemis). The rasterised
+  `build/assets/icon-*.cri` files staged into the root image are derived from
+  them.
 - **CC BY-SA 4.0**: Trenta Icons via PureDarwin
-  (`assets/puredarwin/icons/*.svg`, `ICON-CREDITS`, `TRENTA-LICENSE`) and the
-  rasterised derivative `build/assets/icon-*.cri` staged into the root image.
+  (`assets/puredarwin/icons/*.svg`, `ICON-CREDITS`, `TRENTA-LICENSE`),
+  retained as reference sources with attribution; they are no longer part of
+  the active Velocity icon set.
 
 No proprietary Apple binaries, artwork or SDK content is downloaded. The XNU
 source is the public `apple-oss-distributions/xnu` release. The KDK is not

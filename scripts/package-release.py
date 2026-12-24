@@ -79,7 +79,7 @@ desktop. Source commit: `{commit}`.
 | `{name}-esp.img.zip` | Raw 128 MiB FAT16 EFI System Partition (`esp.img`) for QEMU/OVMF disk boot. |
 | `{name}-iso-esp.img.zip` | The 28 MiB FAT16 ESP image embedded in the ISO (for inspection/reuse). |
 | `{name}-rootfs.img.zip` | Raw 64 MiB HFS+ root image staged with the userspace tree (kept for the future HFS+ root path; the current kernel boots the CheaterFS mockfs archive). |
-| `{name}-mockfs.img` | Read-only CheaterFS root archive (`ramdisk.img`), containing `cheater-init`, `csh-cheater`, `cheaterfetch`, `velocityd` and the 17 CRI assets. |
+| `{name}-mockfs.img` | Read-only CheaterFS root archive (`ramdisk.img`), containing `cheater-init`, `csh-cheater`, `cheaterfetch`, `velocityd` and the 20 CRI assets. |
 | `{name}-kernel` | XNU 8020.140.41 x86_64 `kernel.release` Mach-O. |
 | `RELEASE_NOTES.md` | This file. |
 | `release-manifest.json` | Machine-readable tag, commit and asset list used by the upload script. |
@@ -110,21 +110,25 @@ VirtualBox is not installed on the build host; the documented EFI VM setup
   the project's patches under `kernel/patches/`.
 - UEFI loader (`EFI/BOOT/BOOTX64.EFI`), built-in `/dev/fb0` and `/dev/input0`
   bring-up driver, and a read-only CheaterFS root.
-- Static Mach-O userspace: `cheater-init`, `csh-cheater`, `cheaterfetch` and
-  `velocityd`.
+- Static Mach-O userspace: `cheater-init`, `csh-cheater`, `cheaterfetch`,
+  `velocityd`, the `capp` bundle utility and the sample `/Applications/Hello.capp`.
 - Velocity desktop adapting PureDarwin's interface: translucent menu bar,
   floating dock, right-aligned desktop icons, Welcome/Terminal/Files/Settings/
   About windows, four procedural wallpapers (Sunset, Lagoon, Dusk, Graphite),
-  and 3 logos + 14 PureDarwin/Trenta icons.
+  and 20 CRI assets (3 logos + 14 Lucide UI icons + 3 Lucide window-control
+  glyphs). The default UI font is an anti-aliased atlas baked from the bundled
+  OFL Inter font (8x16 bitmap face for the terminal).
 
 ## Known limitations
 
 - No dynamic linker, libSystem, Apple frameworks, HFS+ root mount, network
   driver, SMP or writable root yet.
-- Official Apple apps, Apple disk images (`.dmg`) and Apple's San Francisco
-  font are not included: Apple's apps and SF font are proprietary and cannot
-  be redistributed here. The desktop uses the bundled 8x16 bitmap font and
-  the project's own open-licensed/CC BY-SA interface assets.
+- Official Apple apps, Apple disk images (`.dmg`), Apple's San Francisco
+  font and official Apple icon artwork are not included: they are proprietary
+  and cannot be redistributed here. The default UI font is the bundled OFL
+  Inter font, the UI icons and window controls come from the ISC-licensed
+  Lucide icon pack, and the PureDarwin/Trenta SVG sources remain attributed
+  reference-only assets (CC BY-SA 4.0).
 - PureDarwin's AppKit/Wayland applications are not run; the interface is a
   freestanding C adaptation inside one process.
 """

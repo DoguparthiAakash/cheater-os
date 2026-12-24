@@ -75,38 +75,49 @@ startup is still about 0.56 s because TCG is translating and warming cold code.
 
 ## CRI assets
 
-`scripts/mkassets.py` generates 17 uncompressed CRI1 files from repository
+`scripts/mkassets.py` generates 20 uncompressed CRI1 files from repository
 sources (no wallpapers: desktop pictures are procedural, see below):
 
-| Asset | Dimensions | Source | Use |
+| Asset | Dimensions | Source (Lucide pack) | Use |
 |---|---|---|---|
 | `logo.cri` | 420x116 | cropped canonical mark via `sips` | orange/white mask (logo art) |
 | `logo-220.cri` | 220x61 | same | Welcome/About/banner logo |
 | `logo-86.cri` | 86x24 | same | menu bar mark and About dock tile |
-| `icon-files-48.cri` | 48x48 | `assets/puredarwin/icons/dock-files.svg` | dock Files |
-| `icon-terminal-48.cri` | 48x48 | `dock-terminal.svg` | dock Terminal |
-| `icon-settings-48.cri` | 48x48 | `dock-settings.svg` | dock Settings |
-| `icon-terminal-64.cri` | 64x64 | `dock-terminal.svg` | desktop Terminal |
-| `icon-folder-64.cri` | 64x64 | `finder-folder.svg` | Files folders and `..` |
-| `icon-volume-64.cri` | 64x64 | `finder-volume.svg` | desktop Computer |
-| `icon-menu-search-16.cri` | 16x16 | `menu-search.svg` | menu bar/Settings search glyph |
-| `icon-menu-volume-16.cri` | 16x16 | `menu-volume.svg` | menu bar volume glyph |
-| `icon-menu-wifi-16.cri` | 16x16 | `menu-wifi.svg` | menu bar Wi-Fi glyph |
-| `icon-folder-16.cri` | 16x16 | `finder-folder.svg` | Files sidebar folders |
-| `icon-volume-16.cri` | 16x16 | `finder-volume.svg` | Files sidebar Root |
-| `icon-pref-display-30.cri` | 30x30 | `pref-display.svg` | Settings Appearance tile |
-| `icon-pref-locale-30.cri` | 30x30 | `pref-locale.svg` | Settings Desktop tile |
-| `icon-pref-software-30.cri` | 30x30 | `pref-software.svg` | Settings About tile |
+| `icon-files-48.cri` | 48x48 | `folder-open.svg` on blue tile | dock Files |
+| `icon-terminal-48.cri` | 48x48 | `square-terminal.svg` on dark tile | dock Terminal |
+| `icon-settings-48.cri` | 48x48 | `settings.svg` on slate tile | dock Settings |
+| `icon-terminal-64.cri` | 64x64 | `square-terminal.svg` on dark tile | desktop Terminal / `.capp` sample icon |
+| `icon-folder-64.cri` | 64x64 | `folder.svg` on blue tile | Files folders and `..` |
+| `icon-volume-64.cri` | 64x64 | `hard-drive.svg` on teal tile | desktop Computer |
+| `icon-menu-search-16.cri` | 16x16 | `search.svg` glyph mask | menu bar/Settings search glyph |
+| `icon-menu-volume-16.cri` | 16x16 | `volume-2.svg` glyph mask | menu bar volume glyph |
+| `icon-menu-wifi-16.cri` | 16x16 | `wifi.svg` glyph mask | menu bar Wi-Fi glyph |
+| `icon-folder-16.cri` | 16x16 | `folder.svg` glyph mask | Files sidebar folders |
+| `icon-volume-16.cri` | 16x16 | `hard-drive.svg` glyph mask | Files sidebar Root |
+| `icon-pref-display-30.cri` | 30x30 | `palette.svg` glyph mask | Settings Appearance tile |
+| `icon-pref-locale-30.cri` | 30x30 | `image.svg` glyph mask | Settings Desktop tile |
+| `icon-pref-software-30.cri` | 30x30 | `info.svg` glyph mask | Settings About tile |
+| `icon-window-close-12.cri` | 12x12 | `x.svg` glyph mask | focused/inactive close control glyph |
+| `icon-window-minimize-12.cri` | 12x12 | `minus.svg` glyph mask | focused/inactive minimize control glyph |
+| `icon-window-zoom-12.cri` | 12x12 | `plus.svg` glyph mask | focused/inactive zoom control glyph |
 
 The three logos are made from `assets/branding/leaping-cheater-jaguar.png`
 (2172x724) using `sips`; luminance becomes alpha and pixels are white so
-cgfx can tint them Cheater orange or white. The SVG icons come from
-PureDarwin commit `58a6c90981a9ace630ec60970a965a95d08080dc` (Trenta Icons by
-Kevin Doyle, CC BY-SA 4.0; notices in `assets/puredarwin/`). Because cgfx has
-no SVG decoder, `scripts/mkassets.py` builds `scripts/svg2png.m` into
-`build/tools/svg2png` (host clang + AppKit), rasterises each SVG to RGBA PNG
-at the target size, decodes the PNG in pure Python and packs it as CRI1.
-`scripts/test.sh` checks all 17 files and rejects a stale `wallpaper.cri`.
+cgfx can tint them Cheater orange or white. The SVG icons come from the
+open-source Lucide pack (ISC licence, release 1.96.0 at commit
+`92e9f3192b35c5ef10375626234e68bf29afde52`; see `assets/lucide/LICENSE` and
+`assets/lucide/ICON-CREDITS`). Because cgfx has no SVG decoder,
+`scripts/mkassets.py` builds `scripts/svg2png.m` into `build/tools/svg2png`
+(host clang + AppKit), rasterises each Lucide SVG to RGBA PNG, decodes the
+PNG in pure Python and packs it as CRI1. Full-colour Dock/desktop/Files tile
+icons composite the white Lucide glyph over a rounded gradient tile in Python;
+the other icons remain transparent masks tinted by Velocity (orange in
+Settings, gray in the Files sidebar, ink in the menu bar, and dark red/amber/
+green or subtle inactive tints inside the window-control circles).
+`scripts/test.sh` checks all 20 files, verifies the Lucide sources and ISC
+licence, and rejects a stale `wallpaper.cri`. The earlier PureDarwin/Trenta
+SVGs remain in `assets/puredarwin/icons/` with their CC BY-SA 4.0 notices for
+provenance but are no longer part of the active icon set (D-031).
 
 The canonical source artwork remains
 `assets/branding/leaping-cheater-jaguar.png` (supplied by the project owner);
@@ -193,10 +204,12 @@ vendored but unused.
   `build/graphics/velocity_font.c` from `assets/fonts/Inter.ttf`, and builds
   `cgfx.o`, `velocity_font.o` and `iso_font.o`.
 - `make desktop` builds `build/userspace/bin/velocityd` and the CRI assets.
-- `make test` validates the 17-asset CRI set (dimensions, logo alpha, icon
-  coverage, no `wallpaper.cri`), the archive contents and the 12 host preview
-  scenarios (`tools/velocity-preview/render.sh`), including that the four
-  procedural wallpapers and the Settings panes render distinctly.
+- `make test` validates the 20-asset CRI set (dimensions, Lucide sources and
+  ISC licence, logo alpha, icon coverage, no `wallpaper.cri`), the archive
+  contents and the 12 host preview scenarios
+  (`tools/velocity-preview/render.sh`), including that the four procedural
+  wallpapers and Settings panes render distinctly and that the Lucide
+  window-control glyphs are drawn at the traffic-light centres.
 - `python3 scripts/gui-smoke.py` boots QEMU, reads framebuffer screenshots and
   verifies rendered regions, text changes, dimming, icon toggles, window
   movement and pointer position. Screenshots are in `build/logs/gui-*.png` and

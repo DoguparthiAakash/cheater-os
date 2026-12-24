@@ -93,7 +93,7 @@ with `QEMU_CPU`.
 
 ## Optical ISO (VirtualBox and QEMU)
 
-`make iso` builds `build/image/cheater-os.iso` (46,989,312 bytes, 22,944 x
+`make iso` builds `build/image/cheater-os.iso` (47,075,328 bytes, 22,986 x
 2048-byte sectors in the latest verified build) from the staged ESP payload:
 
 ```
@@ -181,11 +181,12 @@ It copies a pristine `edk2-i386-vars.fd` to `/tmp/cheater-iso-vars.fd`, boots
 with `-machine q35 -m 2048 -smp 1 -cpu Haswell`, `-cdrom
 build/image/cheater-os.iso -boot d`, `-net none`, a file serial log and a QEMU
 monitor socket, waits for the Velocity ready marker, then requests a 1280x800
-screendump. Result on 2026-12-23: **PASS**, ISO booted to the PureDarwin-adapted Velocity
-desktop in **34.7 s** under TCG, all serial markers present, and
-`build/logs/iso-smoke-desktop.png` shows the translucent menu bar, Welcome
-window, focused Terminal below the icon column, desktop icons and floating
-dock over the procedural Sunset wallpaper. (The earlier 2026-12-20 run took
+screendump. Result on 2026-12-24 (Lucide icon build): **PASS**, ISO booted to
+the PureDarwin-adapted Velocity desktop in **53.7 s** under TCG, all serial
+markers present, and `build/logs/iso-smoke-desktop.png` shows the translucent
+menu bar, Welcome window, focused Terminal below the icon column, desktop
+icons and floating dock over the procedural Sunset wallpaper with the Lucide
+tiles and window-control glyphs. (Earlier runs took 34.7 s on 2026-12-23 and
 29.7-30.7 s on the pre-PureDarwin desktop.) Manual equivalent:
 
 ```sh

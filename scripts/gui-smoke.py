@@ -398,9 +398,9 @@ def run(t: GuiTest) -> None:
     startup = t.img("gui-01-startup")
     expect(pixel(startup, 900, 365) == TITLE_DARK,
            "startup: focused Terminal title bar drawn at (900,365)")
-    expect(pixel(startup, 602, 365) == FOCUS_RED,
-           "startup: focused close light drawn at (602,365)")
-    expect(pixel(startup, 66, 105) == INACTIVE_LIGHT,
+    expect(pixel(startup, 597, 365) == FOCUS_RED,
+           "startup: focused close light fill drawn at (597,365)")
+    expect(pixel(startup, 61, 105) == INACTIVE_LIGHT,
            "startup: Welcome title bar lights are inactive")
     expect(pixel(startup, 300, 700) == SUNSET,
            "startup: procedural Sunset wallpaper paints pixel (300,700)")
@@ -435,7 +435,7 @@ def run(t: GuiTest) -> None:
     root_img = t.img("gui-05-files-root")
     list_box = (450, 170, 1010, 640)
     status_box = (445, 656, 1015, 677)
-    expect(pixel(root_img, 282, 95) == FOCUS_RED,
+    expect(pixel(root_img, 277, 95) == FOCUS_RED,
            "dock: clicking Files opened the focused Files window")
     expect(pixel(root_img, 270, 640) == SIDEBAR,
            "files: Finder-style sidebar background at (270,640)")
@@ -482,9 +482,9 @@ def run(t: GuiTest) -> None:
     t.park()
     t.shot("gui-08-window-dragged")
     drag_img = t.img("gui-08-window-dragged")
-    expect(pixel(drag_img, 482, 205) == FOCUS_RED,
+    expect(pixel(drag_img, 477, 205) == FOCUS_RED,
            "window: title-bar drag moved Files to (460,188)")
-    expect(pixel(drag_img, 282, 95) != FOCUS_RED,
+    expect(pixel(drag_img, 277, 95) != FOCUS_RED,
            "window: old Files title bar position was vacated")
 
     # 5. Focus Terminal from the dock, minimize via yellow, restore via dock.
@@ -492,7 +492,7 @@ def run(t: GuiTest) -> None:
     t.park()
     t.shot("gui-10-terminal-focused")
     focus_img = t.img("gui-10-terminal-focused")
-    expect(pixel(focus_img, 602, 365) == FOCUS_RED and
+    expect(pixel(focus_img, 597, 365) == FOCUS_RED and
            pixel(focus_img, 900, 365) == TITLE_DARK,
            "dock: Terminal icon raised and focused the Terminal window")
     t.click_at(626, 365)
@@ -501,13 +501,13 @@ def run(t: GuiTest) -> None:
     min_img = t.img("gui-09-terminal-minimized")
     expect(pixel(min_img, 900, 365) != TITLE_DARK,
            "window: yellow button minimized Terminal")
-    expect(pixel(min_img, 602, 365) != FOCUS_RED,
+    expect(pixel(min_img, 597, 365) != FOCUS_RED,
            "window: minimized Terminal no longer draws focused lights")
     t.click_at(607, 762)
     t.park()
     t.shot("gui-10-terminal-restored")
     restored_img = t.img("gui-10-terminal-restored")
-    expect(pixel(restored_img, 602, 365) == FOCUS_RED and
+    expect(pixel(restored_img, 597, 365) == FOCUS_RED and
            pixel(restored_img, 900, 365) == TITLE_DARK,
            "window: dock click restored and focused Terminal")
 
@@ -516,8 +516,8 @@ def run(t: GuiTest) -> None:
     t.park()
     t.shot("gui-11-terminal-maximized")
     max_img = t.img("gui-11-terminal-maximized")
-    expect(pixel(max_img, 30, 47) == FOCUS_RED,
-           "window: green button maximized Terminal; close light at (30,47)")
+    expect(pixel(max_img, 25, 47) == FOCUS_RED,
+           "window: green button maximized Terminal; close light fill at (25,47)")
     expect(pixel(max_img, 900, 45) == (47, 49, 53) and
            pixel(max_img, 1240, 45) == (47, 49, 53),
            "window: maximized Terminal title bar spans the desktop")
@@ -525,7 +525,7 @@ def run(t: GuiTest) -> None:
     t.park()
     t.shot("gui-12-terminal-restored-size")
     size_img = t.img("gui-12-terminal-restored-size")
-    expect(pixel(size_img, 602, 365) == FOCUS_RED and
+    expect(pixel(size_img, 597, 365) == FOCUS_RED and
            pixel(size_img, 900, 365) == TITLE_DARK,
            "window: green button restored the original Terminal bounds")
     expect(pixel(size_img, 1240, 45) != (47, 49, 53),
@@ -536,12 +536,12 @@ def run(t: GuiTest) -> None:
     t.park()
     t.shot("gui-17-welcome-about")
     welcome_about = t.img("gui-17-welcome-about")
-    expect(pixel(welcome_about, 382, 185) == FOCUS_RED,
+    expect(pixel(welcome_about, 377, 185) == FOCUS_RED,
            "welcome: About Cheater OS button opened the focused About window")
     t.click_at(382, 185)  # close About via its red light
     t.park()
     t.shot("gui-about-closed")
-    expect(pixel(t.img("gui-about-closed"), 382, 185) != FOCUS_RED,
+    expect(pixel(t.img("gui-about-closed"), 377, 185) != FOCUS_RED,
            "window: red button closed the About window")
 
     # 8. Settings: home, appearance switches, icon toggle, wallpaper picker.
@@ -549,7 +549,7 @@ def run(t: GuiTest) -> None:
     t.park()
     t.shot("gui-13-settings")
     set_img = t.img("gui-13-settings")
-    expect(pixel(set_img, 282, 105) == FOCUS_RED,
+    expect(pixel(set_img, 277, 105) == FOCUS_RED,
            "dock: Settings icon opened the focused Settings window")
     expect(pixel(set_img, 980, 640) == SETTINGS_BG,
            "settings: light PureDarwin background at (980,640)")
@@ -620,12 +620,12 @@ def run(t: GuiTest) -> None:
     t.park()
     t.shot("gui-18-about-from-desktop")
     desktop_about = t.img("gui-18-about-from-desktop")
-    expect(pixel(desktop_about, 382, 185) == FOCUS_RED,
+    expect(pixel(desktop_about, 377, 185) == FOCUS_RED,
            "desktop: Cheater OS icon opened the focused About window")
     t.click_at(382, 185)  # close About
     t.park()
     closed_img = t.grab("gui-about-closed-2")
-    expect(pixel(closed_img, 382, 185) != FOCUS_RED,
+    expect(pixel(closed_img, 377, 185) != FOCUS_RED,
            "window: red button closed the desktop-opened About window")
 
     # 10. Dock About icon hover tooltip and click.
@@ -638,7 +638,7 @@ def run(t: GuiTest) -> None:
     t.park()
     t.shot("gui-20-about-from-dock")
     dock_about = t.img("gui-20-about-from-dock")
-    expect(pixel(dock_about, 382, 185) == FOCUS_RED,
+    expect(pixel(dock_about, 377, 185) == FOCUS_RED,
            "dock: About icon opened the focused About window")
 
     # 11. Terminal command 'clear' / 'exit' integration on the real desktop.
@@ -651,7 +651,7 @@ def run(t: GuiTest) -> None:
     ex_img = t.img("gui-21-terminal-exit")
     expect(pixel(ex_img, 900, 365) != TITLE_DARK,
            "terminal: 'clear' + 'exit' closed the Terminal window")
-    expect(pixel(ex_img, 382, 185) == FOCUS_RED,
+    expect(pixel(ex_img, 377, 185) == FOCUS_RED,
            "window: closing Terminal returned focus to the About window")
     serial = t.serial_text()
     for bad in ("Kernel panic", "panic(cpu", "Failed to send exception",

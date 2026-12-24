@@ -42,7 +42,7 @@ Artifacts:
 | `build/apps/Hello.capp/` | Cheater application bundle staged into `/Applications/Hello.capp` |
 | `build/graphics/` | `cgfx.o`, generated Inter atlas `velocity_font.c/.o`, `iso_font.o` |
 | `build/tools/font2atlas` | Build-host CoreText rasteriser for the OFL Inter atlas |
-| `build/assets/` | 17 generated CRI1 assets (3 Cheater logos + 14 icons rasterised from PureDarwin/Trenta SVG sources; no wallpaper CRI) |
+| `build/assets/` | 20 generated CRI1 assets (3 Cheater logos + 14 Lucide UI icons + 3 Lucide window-control glyphs; no wallpaper CRI) |
 | `build/rootfs/` | staged root filesystem (includes `/usr/bin/velocityd`, `/usr/bin/capp`, `/Applications/Hello.capp` and `/usr/share/velocity/*.cri`) |
 | `build/mockfs.img` | CheaterFS archive packed from the staged root (mockfs root, copied to the ESP as `ramdisk.img`) |
 | `build/rootfs.img` | raw HFS+ root image (built for the future HFS+ path; not booted yet) |
@@ -228,9 +228,10 @@ make desktop    # CRI assets + build/userspace/bin/velocityd
 (`-target x86_64-apple-macos11 -nostdlib -ffreestanding ... -O2`) into
 `build/graphics/`. `scripts/build-desktop.sh` first rebuilds the graphics
 objects if any source/header is newer, runs `scripts/mkassets.py` to generate
-the 17 `build/assets/*.cri` files (3 logos from the branding PNG via `sips`;
-14 icons rasterised from `assets/puredarwin/icons/*.svg` by the host AppKit
-tool `build/tools/svg2png`, compiled from `scripts/svg2png.m`), compiles the
+the 20 `build/assets/*.cri` files (3 logos from the branding PNG via `sips`;
+14 Lucide UI icons and 3 Lucide window-control glyphs rasterised from
+`assets/lucide/icons/*.svg` by the host AppKit tool `build/tools/svg2png`,
+compiled from `scripts/svg2png.m`), compiles the
 six Velocity modules and links them with `crt0.o`, `runtime.o`, `cgfx.o` and
 `iso_font.o` using `ld -arch x86_64 -platform_version macos 11.0 11.0 -static
 -e _start`. The four desktop wallpapers are procedural and have no build

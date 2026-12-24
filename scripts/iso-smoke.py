@@ -196,9 +196,9 @@ def main() -> int:
             raise Failure(f"ISO desktop framebuffer is {w}x{h}, expected 1280x800")
         # Focused Terminal traffic light, its dark titlebar and the Sunset
         # wallpaper corner, the same invariants checked by gui-smoke.py.
-        if pixel(img, 602, 365) != (255, 95, 87):
-            raise Failure(f"Terminal close light at (602,365) is "
-                          f"{pixel(img, 602, 365)}, expected red (255, 95, 87)")
+        if pixel(img, 597, 365) != (255, 95, 87):
+            raise Failure(f"Terminal close light fill at (597,365) is "
+                          f"{pixel(img, 597, 365)}, expected red (255, 95, 87)")
         if pixel(img, 900, 365) != (47, 49, 52):
             raise Failure(f"Terminal titlebar pixel at (900,365) is "
                           f"{pixel(img, 900, 365)}, expected (47, 49, 52)")

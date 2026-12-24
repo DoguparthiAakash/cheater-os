@@ -108,8 +108,9 @@ layout (menu bar, floating dock, right-aligned desktop icons, Finder-style
 Files, Settings home/pane cards) inside one process; see `docs/DESKTOP.md`
 and `docs/DECISIONS.md` D-024 to D-027. `cheater-init` launches it before the
 serial shell. It opens `/dev/fb0` (requiring 32-bit XRGB, 1280x800 on QEMU)
-and `/dev/input0`, loads seventeen CRI1 images (three Cheater logos and
-fourteen rasterised PureDarwin icons) from `/usr/share/velocity/`, and runs a
+and `/dev/input0`, loads 20 CRI1 images (three Cheater logos, 14 rasterised
+Lucide UI icons and three Lucide window-control glyphs) from
+`/usr/share/velocity/`, and runs a
 poll loop: drain all PS/2 input events, update state, repaint the full frame
 into a static 4 MB buffer and write it to `/dev/fb0`. Wallpapers are four
 procedural PureDarwin gradient presets cached in memory, not files. Its apps
@@ -180,8 +181,8 @@ The desktop is built separately with `make graphics` and `make desktop`:
 
 - `build/graphics/cgfx.o`, `build/graphics/iso_font.o`
 - `build/userspace/bin/velocityd` (static Mach-O x86_64, ~96 KB)
-- `build/assets/*.cri` (17 files: `logo`, `logo-220`, `logo-86` and the
-  `icon-*` set; no `wallpaper.cri`)
+- `build/assets/*.cri` (20 files: `logo`, `logo-220`, `logo-86`, 14 Lucide
+  UI icons and 3 Lucide window-control glyphs; no `wallpaper.cri`)
 
 `make rootfs` stages these into `build/rootfs/` and packs the CheaterFS archive.
 

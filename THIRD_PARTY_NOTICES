@@ -17,7 +17,8 @@ content is included.
 | Inter | rsms/inter | OFL-1.1 | `assets/fonts/Inter.ttf`; default UI glyph atlas generated at build time into `build/graphics/velocity_font.c` |
 | JetBrains Mono | JetBrains/JetBrainsMono | OFL-1.1 | `assets/fonts/JetBrainsMono.ttf` |
 | PureDarwin desktop reference | PureDarwin/PureDarwin commit `58a6c90981a9ace630ec60970a965a95d08080dc` (`src/Userspace/`) | MPL-2.0 OR BSD-2-Clause (per-file notices) | interface adaptation in `desktop/velocity/`; reference files in `assets/puredarwin/` |
-| Trenta Icons (via PureDarwin) | Kevin Doyle (@KevDoy) for Trenta.io, `trenta-io/trenta-icons` commit `8100090c2228633de8d8bc37a11c3afcb6cbbcbe` | CC BY-SA 4.0 | SVG sources in `assets/puredarwin/icons/`; rasterised `icon-*.cri` |
+| Lucide Icons | `lucide-icons/lucide` release `1.96.0`, commit `92e9f3192b35c5ef10375626234e68bf29afde52` | ISC (MIT for Feather-derived icons) | SVG sources in `assets/lucide/icons/`; `LICENSE`/`ICON-CREDITS`; rasterised `build/assets/icon-*.cri` (UI icons and window controls) |
+| Trenta Icons (via PureDarwin) | Kevin Doyle (@KevDoy) for Trenta.io, `trenta-io/trenta-icons` commit `8100090c2228633de8d8bc37a11c3afcb6cbbcbe` | CC BY-SA 4.0 | reference-only SVG sources in `assets/puredarwin/icons/` (no longer part of the active Velocity icon set) |
 
 ## License texts
 
@@ -29,6 +30,9 @@ content is included.
   `assets/puredarwin/PUREDARWIN-NOTICE` (MPL-2.0 OR BSD-2-Clause for
   PureDarwin's own work; `gradients.js` is PureDarwin Dock code under the Dock
   licence).
+- Lucide Icons: `assets/lucide/LICENSE` (ISC, plus the MIT notice for
+  Feather-derived icons), with per-file attribution in
+  `assets/lucide/ICON-CREDITS`; the full text is reproduced below.
 - Trenta Icons: `assets/puredarwin/TRENTA-LICENSE` (CC BY-SA 4.0), with
   per-file attribution in `assets/puredarwin/ICON-CREDITS`.
 
@@ -56,8 +60,67 @@ content is included.
   OFL permits embedding rendered glyphs; the generated file carries Inter's
   copyright/licence notice and the font is listed above. Apple's San
   Francisco font is not used or redistributed.
-- **Trenta icons.** The SVG icons under `assets/puredarwin/icons/` and the
-  `icon-*.cri` images rasterised from them are from Trenta Icons by Kevin
-  Doyle for Trenta.io via PureDarwin, under CC BY-SA 4.0. They are attributed
-  in `assets/puredarwin/ICON-CREDITS` and shared under the same licence; the
-  full licence text is in `assets/puredarwin/TRENTA-LICENSE`.
+- **Lucide icons.** Velocity's active UI icon set and its window-control
+  glyphs are rasterised from the Lucide open-source icon pack (ISC licence;
+  MIT for the subset of icons derived from Feather) at the pinned commit
+  listed above; the generated CRI images are derived from those SVGs. The
+  SVGs, licence and per-file mapping are in `assets/lucide/`, and the full
+  ISC/MIT text is reproduced at the end of this file. Official Apple icon
+  artwork is not used because it is proprietary and not redistributable. `scripts/mkassets.py` composes full-colour tile icons
+  (Dock, desktop, Files) from a white Lucide glyph over a rounded gradient
+  tile and keeps menu-bar, sidebar, Settings and window-control icons as
+  transparent masks tinted by Velocity.
+- **Trenta icons.** The SVG icons under `assets/puredarwin/icons/` are from
+  Trenta Icons by Kevin Doyle for Trenta.io via PureDarwin, under CC BY-SA
+  4.0. They are retained with attribution in
+  `assets/puredarwin/ICON-CREDITS` and the full licence text in
+  `assets/puredarwin/TRENTA-LICENSE`, but are no longer part of Velocity's
+  active icon set after the move to Lucide.
+
+## Lucide Icons licence text (from `assets/lucide/LICENSE`)
+
+```
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

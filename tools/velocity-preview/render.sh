@@ -10,7 +10,8 @@ mkdir -p "$OUT"
 if [ ! -f "$ROOT/build/assets/logo.cri" ] ||
    [ ! -f "$ROOT/build/assets/icon-files-48.cri" ] ||
    [ ! -f "$ROOT/build/assets/icon-menu-search-16.cri" ] ||
-   [ ! -f "$ROOT/build/assets/icon-pref-software-30.cri" ]; then
+   [ ! -f "$ROOT/build/assets/icon-pref-software-30.cri" ] ||
+   [ ! -f "$ROOT/build/assets/icon-window-close-12.cri" ]; then
     python3 "$ROOT/scripts/mkassets.py" --root "$ROOT" --out "$ROOT/build/assets" >/dev/null
 fi
 

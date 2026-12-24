@@ -1,0 +1,45 @@
+Lucide icon pack for Velocity
+=============================
+
+Source: https://github.com/lucide-icons/lucide
+Release: 1.96.0
+Pinned commit: 92e9f3192b35c5ef10375626234e68bf29afde52
+License: ISC (see LICENSE in this directory)
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Note: the upstream LICENSE also carries the MIT licence and copyright notice
+for Lucide icons derived from the Feather project (Copyright (c) 2013-present
+Cole Bemis).  Used icons in that list include `info`, `search`, `x`, `minus`,
+`plus`, `wifi` and `image`, so both the ISC and MIT notices apply.
+
+The SVG files under icons/ are unmodified copies from the upstream
+icons/ directory at the pinned commit.  scripts/mkassets.py rasterises them
+on the macOS build host and packs them into CRI1 images.  Full-colour tile
+icons are composed in build/assets from the rasterised Lucide glyph (white)
+on a rounded tile; the toolbar, Settings, menu-bar, sidebar and window
+control icons remain transparent glyph masks that Velocity tints at runtime.
+
+Velocity asset                  Upstream Lucide SVG       Style
+------------------------------  ------------------------  --------------------
+icon-files-48.cri               icons/folder-open.svg     white glyph, blue tile
+icon-terminal-48.cri            icons/square-terminal.svg white glyph, dark tile
+icon-settings-48.cri            icons/settings.svg        white glyph, slate tile
+icon-terminal-64.cri            icons/square-terminal.svg white glyph, dark tile
+icon-folder-64.cri              icons/folder.svg          white glyph, blue tile
+icon-volume-64.cri              icons/hard-drive.svg      white glyph, teal tile
+icon-menu-search-16.cri         icons/search.svg          glyph mask
+icon-menu-volume-16.cri         icons/volume-2.svg        glyph mask
+icon-menu-wifi-16.cri           icons/wifi.svg            glyph mask
+icon-folder-16.cri              icons/folder.svg          glyph mask
+icon-volume-16.cri              icons/hard-drive.svg      glyph mask
+icon-pref-display-30.cri        icons/palette.svg         glyph mask
+icon-pref-locale-30.cri         icons/image.svg           glyph mask
+icon-pref-software-30.cri       icons/info.svg            glyph mask
+icon-window-close-12.cri        icons/x.svg               glyph mask (window control)
+icon-window-minimize-12.cri     icons/minus.svg           glyph mask (window control)
+icon-window-zoom-12.cri         icons/plus.svg            glyph mask (window control)
+
+The earlier PureDarwin/Trenta SVG icon sources remain under
+assets/puredarwin/icons/ with their own attribution and licence files; they
+are no longer part of Velocity's active icon set.

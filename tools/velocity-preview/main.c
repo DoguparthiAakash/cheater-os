@@ -27,6 +27,9 @@ static cheater_uint32_t menu_volume16_px[16 * 16];
 static cheater_uint32_t display30_px[30 * 30];
 static cheater_uint32_t locale30_px[30 * 30];
 static cheater_uint32_t software30_px[30 * 30];
+static cheater_uint32_t window_close12_px[12 * 12];
+static cheater_uint32_t window_minimize12_px[12 * 12];
+static cheater_uint32_t window_zoom12_px[12 * 12];
 
 static void
 load_asset(const char *name, cheater_uint32_t *storage, int pixels,
@@ -70,6 +73,12 @@ load_assets(void)
                &st.pref_locale30);
     load_asset("icon-pref-software-30.cri", software30_px, 30 * 30,
                &st.pref_software30);
+    load_asset("icon-window-close-12.cri", window_close12_px, 12 * 12,
+               &st.icon_window_close12);
+    load_asset("icon-window-minimize-12.cri", window_minimize12_px, 12 * 12,
+               &st.icon_window_minimize12);
+    load_asset("icon-window-zoom-12.cri", window_zoom12_px, 12 * 12,
+               &st.icon_window_zoom12);
 }
 
 long

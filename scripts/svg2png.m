@@ -1,5 +1,5 @@
 /*
- * svg2png.m - rasterise the PureDarwin (Trenta) SVG icons for Velocity.
+ * svg2png.m - rasterise the Lucide SVG icons for Velocity.
  *
  * Copyright (c) 2026 The Cheater OS Project
  * SPDX-License-Identifier: MPL-2.0 OR BSD-2-Clause
@@ -11,8 +11,8 @@
  * through WebKit's image decoders) and the resulting RGBA PNGs are turned
  * into CRI images by scripts/mkassets.py.
  *
- * The SVG artwork itself comes from the PureDarwin project and the Trenta
- * icon set; see assets/puredarwin/ICON-CREDITS and TRENTA-LICENSE.
+ * The SVG artwork itself comes from the Lucide icon pack (ISC licence);
+ * see assets/lucide/LICENSE and assets/lucide/ICON-CREDITS.
  */
 #import <AppKit/AppKit.h>
 
